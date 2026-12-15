@@ -20,7 +20,10 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/openfga/openfga/pkg/server"
+	"github.com/openfga/openfga/pkg/storage/memory"
 	"go.ate.dev/substrate/internal/installdefaults"
+	"go.ate.dev/substrate/internal/principal"
 )
 
 func testSystemPrincipals() SystemPrincipals {
@@ -161,6 +164,38 @@ func TestNewRejectsInvalidSystemPrincipals(t *testing.T) {
 			// database is needed.
 			if _, _, err := New(context.Background(), nil, nil, nil, p); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("New(%+v) error = %v, want substring %q", p, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestNewWithoutPolicies(t *testing.T) {
+	ctx := context.Background()
+	fgaServer, err := server.NewServerWithOpts(server.WithDatastore(memory.New()))
+	if err != nil {
+		t.Fatalf("creating OpenFGA server: %v", err)
+	}
+	t.Cleanup(fgaServer.Close)
+	system := testSystemPrincipals()
+	authorizer, err := NewWithoutPolicies(ctx, fgaServer, []string{"owner"}, system)
+	if err != nil {
+		t.Fatalf("NewWithoutPolicies failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name     string
+		id       string
+		relation string
+		wantErr  bool
+	}{
+		{"bootstrap owner", "owner", RelationCanCreateAtespace, false},
+		{"controller", system.ControllerSPIFFEID, RelationCanCreateWorker, false},
+		{"controller outside its role", system.ControllerSPIFFEID, RelationCanCreateAtespace, true},
+		{"other principal", "someone", RelationCanListAtespaces, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := principal.InjectContext(ctx, principal.PrincipalInfo{ID: tc.id, Kind: principal.KindMTLS})
+			if err := authorizer.Check(ctx, tc.relation, GlobalRootObject); (err != nil) != tc.wantErr {
+				t.Errorf("Check(%q, %q) error = %v, want error %t", tc.id, tc.relation, err, tc.wantErr)
 			}
 		})
 	}

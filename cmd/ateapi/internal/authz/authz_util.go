@@ -272,31 +272,50 @@ type SystemPrincipals struct {
 // "user:" prefix) that the Authorizer treats as owners of global:root on every
 // check, independent of any stored AccessPolicy.
 func New(ctx context.Context, pool *pgxpool.Pool, fgaServer *server.Server, bootstrapOwners []string, system SystemPrincipals) (*Authorizer, *PolicyManager, error) {
-	owners, err := parseBootstrapOwners(bootstrapOwners)
+	authorizer, err := newAuthorizer(fgaServer, bootstrapOwners, system, func() (string, string, error) {
+		return EnsureStoreAndModel(ctx, pool, fgaServer)
+	})
 	if err != nil {
 		return nil, nil, err
+	}
+	policyManager := &PolicyManager{
+		fgaServer: fgaServer,
+		storeID:   authorizer.storeID,
+		modelID:   authorizer.modelID,
+	}
+	return authorizer, policyManager, nil
+}
+
+// NewWithoutPolicies returns an Authorizer for an install that stores no
+// AccessPolicies, so only bootstrapOwners and system hold roles. It provisions
+// the store and model on fgaServer without the PostgreSQL lock New takes, so
+// fgaServer must not be shared with another process.
+func NewWithoutPolicies(ctx context.Context, fgaServer *server.Server, bootstrapOwners []string, system SystemPrincipals) (*Authorizer, error) {
+	return newAuthorizer(fgaServer, bootstrapOwners, system, func() (string, string, error) {
+		return ensureStoreAndModel(ctx, fgaServer)
+	})
+}
+
+func newAuthorizer(fgaServer *server.Server, bootstrapOwners []string, system SystemPrincipals, ensure func() (string, string, error)) (*Authorizer, error) {
+	owners, err := parseBootstrapOwners(bootstrapOwners)
+	if err != nil {
+		return nil, err
 	}
 	systemPrincipals, err := parseSystemPrincipals(system)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	storeID, modelID, err := EnsureStoreAndModel(ctx, pool, fgaServer)
+	storeID, modelID, err := ensure()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	authorizer := &Authorizer{
+	return &Authorizer{
 		fgaServer:        fgaServer,
 		storeID:          storeID,
 		modelID:          modelID,
 		bootstrapOwners:  owners,
 		systemPrincipals: systemPrincipals,
-	}
-	policyManager := &PolicyManager{
-		fgaServer: fgaServer,
-		storeID:   storeID,
-		modelID:   modelID,
-	}
-	return authorizer, policyManager, nil
+	}, nil
 }
 
 // parseBootstrapOwners validates principal IDs and returns the set of their

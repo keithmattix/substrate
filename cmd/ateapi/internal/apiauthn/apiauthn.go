@@ -37,7 +37,7 @@ import (
 )
 
 func ValidateServerConfig(cfg ServerConfig) error {
-	if len(cfg.JWTProviders) == 0 {
+	if len(cfg.JWTProviders) == 0 && !cfg.AllowMTLSOnly {
 		return fmt.Errorf("at least one JWT provider is required")
 	}
 	issuers := make(map[string]bool, len(cfg.JWTProviders))
@@ -65,6 +65,9 @@ type ServerConfig struct {
 	// JWTProviders authenticate clients that did not present a certificate
 	// identity (e.g. kubectl-ate).
 	JWTProviders []JWTProvider
+	// AllowMTLSOnly accepts a config with no JWTProviders. Only clients with
+	// a certificate identity can then authenticate.
+	AllowMTLSOnly bool
 }
 
 // UnaryServerInterceptor returns a gRPC unary interceptor enforcing cfg.

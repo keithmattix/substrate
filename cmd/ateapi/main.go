@@ -36,6 +36,7 @@ import (
 	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/controlapi"
 	"go.ate.dev/substrate/cmd/ateapi/internal/server"
+	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store/atepg"
 	"go.ate.dev/substrate/internal/apiconfig"
 	"go.ate.dev/substrate/internal/credbundle"
@@ -49,12 +50,12 @@ import (
 	"go.ate.dev/substrate/internal/serverboot"
 	"go.ate.dev/substrate/internal/serverboot/pprofserver"
 	"go.ate.dev/substrate/internal/version"
+	"go.ate.dev/substrate/pkg/client/clientset/versioned"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 )
 
 const minResyncInterval = 250 * time.Millisecond
@@ -115,7 +116,27 @@ var (
 	previewFlags = pflag.StringSlice("preview", nil, "Preview gates to enable.")
 )
 
-func main() {
+// options are what an entrypoint runs ateapi with.
+type options struct {
+	// AllowMTLSOnly starts the server with no JWT providers configured.
+	AllowMTLSOnly bool
+	// NewKubeClients returns the Kubernetes clients.
+	NewKubeClients func() (kubernetes.Interface, versioned.Interface, error)
+	// OpenBackend opens the store and the authorizer, once flags are parsed.
+	OpenBackend func(ctx context.Context, owners []string, system authz.SystemPrincipals) (Backend, error)
+}
+
+// Backend is the store and authorizer ateapi serves from.
+type Backend struct {
+	Store      store.Interface
+	Authorizer *authz.Authorizer
+	// Ping reports whether the store is reachable, for readiness.
+	Ping func(context.Context) error
+	// Close releases the store and the authorizer.
+	Close func()
+}
+
+func run(opts options) {
 	pflag.Parse()
 
 	if *showVersion {
@@ -232,16 +253,7 @@ func main() {
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to initialize JWT providers", err)
 	}
-
-	persistence, err := connectStore(shutdownCtx)
-	if err != nil {
-		serverboot.Fatal(ctx, "Failed to set up persistence backend", err)
-	}
-	pool := persistence.Pool()
-	defer pool.Close()
-	// Backends may run background maintenance rooted in their own context
-	// (atepg's outbox maintenance loop); stop it on shutdown before closing pool.
-	defer persistence.Close()
+	authCfg.AllowMTLSOnly = opts.AllowMTLSOnly
 
 	if len(*authzBootstrapOwners) == 0 {
 		// Without a bootstrap owner, nobody could create the global
@@ -260,29 +272,24 @@ func main() {
 	ateletSPIFFEID := installdefaults.SPIFFEID(ateletNamespace, *ateletServiceAccount)
 	slog.InfoContext(ctx, "Resolved atelet namespace", slog.String("atelet-namespace", ateletNamespace), slog.String("atelet-spiffe-id", ateletSPIFFEID))
 
-	fgaServer, err := authz.NewOpenFGAServer(pool)
-	if err != nil {
-		serverboot.Fatal(ctx, "Failed to create OpenFGA server", err)
-	}
-	defer fgaServer.Close()
 	if len(*egressGatewaySPIFFEIDs) == 0 {
 		slog.InfoContext(ctx, "No client holds the gateway role", slog.String("role", authz.RoleEgressGateway))
 	}
 	if len(*ingressRouterSPIFFEIDs) == 0 {
 		slog.InfoContext(ctx, "No client holds the gateway role", slog.String("role", authz.RoleIngressRouter))
 	}
-	authorizer, policyManager, err := authz.New(shutdownCtx, pool, fgaServer, *authzBootstrapOwners, authz.SystemPrincipals{
+	backend, err := opts.OpenBackend(shutdownCtx, *authzBootstrapOwners, authz.SystemPrincipals{
 		ControllerSPIFFEID:       *controllerSPIFFEID,
 		EgressGatewaySPIFFEIDs:   *egressGatewaySPIFFEIDs,
 		IngressRouterSPIFFEIDs:   *ingressRouterSPIFFEIDs,
 		APIServerSidecarSPIFFEID: *apiServerSidecarSPIFFEID,
 	})
 	if err != nil {
-		serverboot.Fatal(ctx, "Failed to initialize OpenFGA authz", err)
+		serverboot.Fatal(ctx, "Failed to set up persistence backend", err)
 	}
-	persistence.SetPolicyManager(policyManager)
+	defer backend.Close()
 
-	clientset, err := newKubeClient()
+	clientset, _, err := opts.NewKubeClients()
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to create Kubernetes client", err)
 	}
@@ -330,7 +337,7 @@ func main() {
 	cacheCtx, stopCaches := context.WithCancel(ctx)
 	defer stopCaches()
 	srv, err := server.New(cacheCtx, shutdownCtx, server.Config{
-		Store:                  persistence,
+		Store:                  backend.Store,
 		KubeClient:             clientset,
 		AteletNamespace:        ateletNamespace,
 		AteletSPIFFEID:         ateletSPIFFEID,
@@ -341,7 +348,7 @@ func main() {
 		// --- End Kagent ---
 		ServerCreds:                 serverCreds,
 		Authn:                       authCfg,
-		Authorizer:                  authorizer,
+		Authorizer:                  backend.Authorizer,
 		ObjectStorePlugin:           objectstore.NewControlProviderClient(objectStorePluginConn),
 		SnapshotLocation:            *snapshotLocation,
 		ActorJWTIssuer:              *actorJWTIssuer,
@@ -374,7 +381,7 @@ func main() {
 	// The check pings over its own connection, so a busy request pool does not
 	// fail it.
 	readiness := &serverboot.Readiness{}
-	readiness.AddCheck("store", persistence.Ping)
+	readiness.AddCheck("store", backend.Ping)
 	go serverboot.StartHealthServer(ctx, *healthListenAddr, readiness)
 
 	drainDone := drainOnShutdown(shutdownCtx, mux, readiness)
@@ -564,19 +571,6 @@ func connectPostgresWithRetries(ctx context.Context) (*atepg.Persistence, error)
 		}
 	}
 	return nil, fmt.Errorf("connect to PostgreSQL after %d attempts: %w", postgresConnectTries, connectErr)
-}
-
-// newKubeClient builds the standard Kubernetes clientset from in-cluster config.
-func newKubeClient() (*kubernetes.Clientset, error) {
-	config, err := rest.InClusterConfig()
-	if err != nil {
-		return nil, fmt.Errorf("get cluster config: %w", err)
-	}
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return nil, fmt.Errorf("create clientset: %w", err)
-	}
-	return clientset, nil
 }
 
 // buildServerCreds composes gRPC TransportCredentials over the server bundle

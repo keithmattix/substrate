@@ -72,7 +72,7 @@ type assetFixture struct {
 	staging string
 }
 
-// newAssetFixture serves assets of scheme ("gs" or "s3").
+// newAssetFixture serves assets of scheme ("gs", "s3" or "file").
 func newAssetFixture(t *testing.T, scheme string) *assetFixture {
 	t.Helper()
 	f := &assetFixture{
@@ -160,7 +160,7 @@ func TestFetchAsset(t *testing.T) {
 	content := []byte("micro-vm kernel bytes")
 
 	t.Run("happy path", func(t *testing.T) {
-		for _, scheme := range []string{"gs", "s3"} {
+		for _, scheme := range []string{"gs", "s3", "file"} {
 			f := newAssetFixture(t, scheme)
 			sum := f.put(t, "kata-assets/vmlinux", content)
 			dst := f.writeFile(t, untouched)

@@ -1104,6 +1104,7 @@ github.com/openfga/openfga/pkg/storage/adapter
 github.com/openfga/openfga/pkg/storage/adapter/ast
 github.com/openfga/openfga/pkg/storage/adapter/query
 github.com/openfga/openfga/pkg/storage/cache/keys
+github.com/openfga/openfga/pkg/storage/memory
 github.com/openfga/openfga/pkg/storage/postgres
 github.com/openfga/openfga/pkg/storage/sqlcommon
 github.com/openfga/openfga/pkg/storage/storagewrappers

@@ -91,7 +91,6 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/clock"
@@ -149,7 +148,13 @@ var (
 
 var _ imagecache.CandidateKeychain = (*credentialprovider.Keychain)(nil)
 
-func main() {
+// options are what an entrypoint runs atelet with.
+type options struct {
+	// NewKubeClients returns the Kubernetes clients.
+	NewKubeClients func() (kubernetes.Interface, versioned.Interface, error)
+}
+
+func run(opts options) {
 	pflag.Parse()
 	if *showVersion {
 		fmt.Println(version.String())
@@ -341,7 +346,7 @@ func main() {
 	}
 
 	volPlugins := make(map[string]volume.VolumePluginWorkerPlane)
-	k8sClient, ateClient, err := newKubeClients()
+	k8sClient, ateClient, err := opts.NewKubeClients()
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to create Kubernetes clients", err)
 	}
@@ -2615,20 +2620,4 @@ func verifyClientSPIFFEID(want spiffeid.ID) func(tls.ConnectionState) error {
 		}
 		return nil
 	}
-}
-
-func newKubeClients() (*kubernetes.Clientset, versioned.Interface, error) {
-	config, err := rest.InClusterConfig()
-	if err != nil {
-		return nil, nil, fmt.Errorf("get cluster config: %w", err)
-	}
-	clientset, err := kubernetes.NewForConfig(config)
-	if err != nil {
-		return nil, nil, fmt.Errorf("create clientset: %w", err)
-	}
-	ateClient, err := versioned.NewForConfig(config)
-	if err != nil {
-		return nil, nil, fmt.Errorf("create ate clientset: %w", err)
-	}
-	return clientset, ateClient, nil
 }

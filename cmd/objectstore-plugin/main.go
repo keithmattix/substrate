@@ -32,7 +32,6 @@ import (
 	"syscall"
 	"time"
 
-	"cloud.google.com/go/storage"
 	"github.com/spf13/pflag"
 	objectstorev1 "go.ate.dev/substrate/api/objectstore/v1"
 	"go.ate.dev/substrate/internal/installdefaults"
@@ -58,7 +57,28 @@ const usage = `usage: objectstore-plugin <node|control|healthcheck> [flags]`
 // certificates, which the exchange, ate-api-server and ate-idp-server serve.
 const serviceDNSTrustBundle = "/run/servicedns.podcert.ate.dev/trust-bundle.pem"
 
-func main() {
+// options are what an entrypoint runs the plugin with.
+type options struct {
+	Backend *Backend
+}
+
+// Backend is the object storage the plugin serves.
+type Backend struct {
+	// Node opens the storage node mode transfers snapshots and fetches
+	// assets with.
+	Node func(context.Context) (objectstorage.ObjectStorage, error)
+	// Control opens the store control mode manages snapshot prefixes with.
+	Control func(context.Context) (objectstore.Store, error)
+	// AssetScheme is the asset URI scheme Node serves.
+	AssetScheme string
+	// ActorCredentials runs each node mode transfer on a token scoped to its
+	// actor, from the credential exchange. Otherwise transfers use the
+	// plugin's own credentials.
+	ActorCredentials bool
+}
+
+func run(opts options) {
+	backend := opts.Backend
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -121,7 +141,7 @@ func main() {
 	stopExchange := func() {}
 	switch mode {
 	case "node":
-		objects, err := objectstorage.NewFromEnv(ctx)
+		objects, err := backend.Node(ctx)
 		if err != nil {
 			serverboot.Fatal(ctx, "Failed to set up the object storage backend", err)
 		}
@@ -129,10 +149,8 @@ func main() {
 		if err != nil {
 			serverboot.Fatal(ctx, "Invalid --upload-memory-budget", err)
 		}
-		// On GCS every transfer runs on a token scoped to its actor, from the
-		// exchange. S3 has no per-actor credential and keeps the pod's own.
 		var nodeOpts []objectstoreplugin.NodeOption
-		if !objectstorage.UsesS3() {
+		if backend.ActorCredentials {
 			creds, err := exchangeclient.New(ncfg)
 			if err != nil {
 				serverboot.Fatal(ctx, "Failed to set up the credential exchange client", err)
@@ -152,13 +170,13 @@ func main() {
 		if err := os.MkdirAll(*assetStagingDir, 0o700); err != nil {
 			serverboot.Fatal(ctx, "Failed to create --asset-staging-dir", err)
 		}
-		assets, err := objectstoreplugin.NewAssetPlugin(objects, assetScheme(), *root, *assetStagingDir, capacity)
+		assets, err := objectstoreplugin.NewAssetPlugin(objects, backend.AssetScheme, *root, *assetStagingDir, capacity)
 		if err != nil {
 			serverboot.Fatal(ctx, "Invalid --asset-staging-dir", err)
 		}
 		objectstorev1.RegisterAssetProviderServer(srv, assets)
 	case "control":
-		store, err := newObjectStore(ctx)
+		store, err := backend.Control(ctx)
 		if err != nil {
 			serverboot.Fatal(ctx, "Failed to set up the object storage backend", err)
 		}
@@ -203,35 +221,6 @@ func main() {
 	}
 	// Serve returns only once GracefulStop ran, so the exchange is draining.
 	<-exchangeDrained
-}
-
-// newObjectStore builds the client the control plugin manages snapshot
-// prefixes with, on the same backend objectstorage.NewFromEnv selects for the
-// node plugin. It builds its own GCS client because objectstorage's carries a
-// retry policy scoped to that package.
-func newObjectStore(ctx context.Context) (objectstore.Store, error) {
-	if objectstorage.UsesS3() {
-		client, err := objectstorage.NewS3ClientFromEnv(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return objectstore.NewS3(client), nil
-	}
-	// GCS is currently the default, TODO: we assume workload identity / ADC
-	client, err := storage.NewClient(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("creating GCS client: %w", err)
-	}
-	return objectstore.NewGCS(client), nil
-}
-
-// assetScheme is the asset URI scheme the node plugin serves: its backend's,
-// as objectstorage.NewFromEnv selects it.
-func assetScheme() string {
-	if objectstorage.UsesS3() {
-		return "s3"
-	}
-	return "gs"
 }
 
 // healthcheck dials the plugin at socket and waits up to timeout for it to
