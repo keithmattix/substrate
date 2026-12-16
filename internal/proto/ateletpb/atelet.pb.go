@@ -4902,7 +4902,7 @@ const file_internal_proto_ateletpb_atelet_proto_rawDesc = "" +
 	" \x01(\v2\x1c.atelet.ResourceRequirementsR\tresources\x12D\n" +
 	"\x0fsandbox_runtime\x18\f \x01(\v2\x1b.atelet.ActorSandboxRuntimeR\x0esandboxRuntime\x12%\n" +
 	"\x0eactivation_uid\x18\r \x01(\tR\ractivationUidB\x11\n" +
-	"\x0f_egress_gateway\"4\n" +
+	"\x0f_egress_gateway\"j\n" +
 	"\x0fRestoreResponse\x12!\n" +
 	"\fworker_epoch\x18\x01 \x01(\x03R\vworkerEpoch\"\x86\x02\n" +
 	"\x16PromoteSnapshotRequest\x12\x1a\n" +

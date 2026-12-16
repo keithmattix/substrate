@@ -253,7 +253,7 @@ func do(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ateworkerService := NewService(*podUID, *chBinary, *guestDebug, preview.IsEnabled(preview.GateRootfsUpperDisks), *maxActors, tunnel, actorLogger, bootID, families)
+	ateworkerService := NewService(*podUID, *chBinary, *guestDebug, previewGates.IsEnabled(preview.GateRootfsUpperDisks), *maxActors, tunnel, actorLogger, bootID, families)
 	ateworkerService.throttleMemory = cgroup.PSIEnabled(cgroup.Root)
 	if !ateworkerService.throttleMemory {
 		slog.WarnContext(ctx, "Kernel has no cgroup memory pressure (PSI), so actor cgroups get no memory limit and an actor over its booking can restart the worker")

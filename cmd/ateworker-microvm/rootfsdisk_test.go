@@ -17,12 +17,10 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -359,37 +357,6 @@ func TestRestorableFidelity(t *testing.T) {
 				t.Fatalf("restorableFidelity(%v) = %v, %v; want %v", tc.want, got, err, tc.wantGot)
 			}
 		})
-	}
-}
-
-type hybridVsockListener struct {
-	net.Listener
-}
-
-type bufferedConn struct {
-	net.Conn
-	r io.Reader
-}
-
-func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
-
-func (l hybridVsockListener) Accept() (net.Conn, error) {
-	for {
-		conn, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		br := bufio.NewReader(conn)
-		line, err := br.ReadString('\n')
-		if err != nil || !strings.HasPrefix(line, "CONNECT ") {
-			_ = conn.Close()
-			continue
-		}
-		if _, err := io.WriteString(conn, "OK 1024\n"); err != nil {
-			_ = conn.Close()
-			continue
-		}
-		return &bufferedConn{Conn: conn, r: br}, nil
 	}
 }
 

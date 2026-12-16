@@ -44,19 +44,20 @@ func TestSetUUID(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "default ext4",
+			name:    "ext4 with checksum seed",
+			mkfs:    []string{"-O", "metadata_csum_seed"},
 			size:    "1G",
 			backups: []string{"32768", "98304", "163840", "229376"},
 		},
 		{
 			name:    "1k blocks",
-			mkfs:    []string{"-b", "1024"},
+			mkfs:    []string{"-b", "1024", "-O", "metadata_csum_seed"},
 			size:    "64M",
 			backups: []string{"8193", "24577", "40961", "57345"},
 		},
 		{
 			name:    "sparse_super2",
-			mkfs:    []string{"-O", "sparse_super2", "-E", "num_backup_sb=2"},
+			mkfs:    []string{"-O", "sparse_super2,metadata_csum_seed", "-E", "num_backup_sb=2"},
 			size:    "512M",
 			backups: []string{"32768", "98304"},
 		},
