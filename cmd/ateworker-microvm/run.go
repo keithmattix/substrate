@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -221,7 +222,8 @@ type actorContainer struct {
 	bundle       string
 	bundleRootfs string
 	// spec is the container's OCI spec shaped for micro-VM execution.
-	spec *specs.Spec
+	spec       *specs.Spec
+	soloDocker bool
 	// imageMounts are the image volumes this container mounts, and where.
 	imageMounts []*ateworkerpb.VolumeMount
 }
@@ -473,7 +475,11 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 	upperDone := make(chan error, 1)
 	upperJoined := false
 	go func() {
-		upperDone <- stageRootfsUpper(ctx, p.actorDirs, p.rootfsUpperSnapshotDir, containerNames(containers))
+		err := stageRootfsUpper(ctx, p.actorDirs, p.rootfsUpperSnapshotDir, containerNames(containers))
+		if size, solo := soloDisk(containers); solo && err == nil && p.rootfsUpperSnapshotDir == "" {
+			err = makeSoloDisk(ctx, rootfsUpperDir(p.actorDirs), containers[0].GetName(), size)
+		}
+		upperDone <- err
 	}()
 	defer func() {
 		if !upperJoined {
@@ -556,7 +562,7 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 		return err
 	}
 
-	if s.upperDisks && p.rootfsUpperSnapshotDir == "" {
+	if _, solo := soloDisk(containers); !solo && s.upperDisks && p.rootfsUpperSnapshotDir == "" {
 		img := paths[assetUpperDisk]
 		if img == "" {
 			return fmt.Errorf("the RootfsUpperDisks preview gate needs the SandboxConfig to define the %q asset", assetUpperDisk)
@@ -705,6 +711,22 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 		if err := ocispec.ShapeMicroVM(spec, ocispec.MicroVMOptions{ActorDirs: actorDirs, ContainerName: cn}); err != nil {
 			return nil, fmt.Errorf("while shaping the OCI spec for %q: %w", cn, err)
 		}
+		args := spec.Process.Args
+		_, solo := soloDisk(containers)
+		if solo {
+			spec.Process.Args = args[:len(args)-1]
+		}
+		caps := spec.Process.Capabilities.Bounding
+		idx := slices.Index(caps, "CAP_SOLO_DOCKER")
+		if idx >= 0 {
+			if !solo || !slices.Contains(args, "--docker") {
+				return nil, fmt.Errorf("SOLO_DOCKER requires a dedicated kbx workload")
+			}
+			caps = slices.Delete(slices.Clone(caps), idx, idx+1)
+			caps = append(caps, "CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_RAW")
+			spec.Process.Capabilities = &specs.LinuxCapabilities{Bounding: caps, Permitted: caps, Effective: caps}
+			spec.Mounts = append(spec.Mounts, specs.Mount{Destination: "/run", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=755"}})
+		}
 		// Compose the bundle rootfs from the node's cached image layers (an
 		// overlay mounted in this pod's namespace; no-op for bundles without an
 		// overlay spec). Everything downstream — the /etc writes below,
@@ -725,6 +747,7 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			bundle:       bundle,
 			bundleRootfs: bundleRootfs,
 			spec:         spec,
+			soloDocker:   idx >= 0,
 			imageMounts:  c.GetImageVolumeMounts(),
 		}
 	}
@@ -949,6 +972,9 @@ func (s *AteWorkerService) startActorContainers(ctx context.Context, ac *agentCo
 // Its spec binds every declared volume at its mount path.
 func (s *AteWorkerService) startRootfsContainer(ctx context.Context, ac *agentConn, attribution resources.ActorAttribution, vsockPath string, c actorContainer, disk *kata.UpperDisk) error {
 	cCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if c.soloDocker && disk != nil {
+		c.spec.Mounts = append(c.spec.Mounts, specs.Mount{Destination: "/var/lib/docker", Type: "bind", Source: filepath.Join(disk.MountPoint, "docker"), Options: []string{"bind", "rw"}})
+	}
 	err := ac.StartRootfsContainer(cCtx, c.id, c.spec, disk)
 	cancel()
 	if err != nil {

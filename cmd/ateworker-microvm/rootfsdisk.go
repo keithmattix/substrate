@@ -42,7 +42,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -498,4 +500,46 @@ func rewriteUpperDiskPaths(cfg map[string]any, cfgPath, upperBase string) (bool,
 		}
 	}
 	return changed, nil
+}
+
+func soloDisk(containers []*ateworkerpb.Container) (string, bool) {
+	if len(containers) != 1 || os.Getenv("SOLO_KBX_WORKER") != "1" {
+		return "", false
+	}
+	args := containers[0].GetContainerSpec().GetArgs()
+	if len(args) < 2 || args[0] != "/.kbx/bin/kbx-guest" {
+		return "", false
+	}
+	return strings.CutPrefix(args[len(args)-1], "--solo-disk-gib=")
+}
+
+func makeSoloDisk(ctx context.Context, base, name, value string) error {
+	size, err := strconv.ParseUint(value, 10, 16)
+	if err != nil || size == 0 {
+		return fmt.Errorf("invalid solo disk size %q", value)
+	}
+	if _, err := rootfsDiskFile(name); err != nil {
+		return err
+	}
+	seed, err := os.MkdirTemp(base, "seed-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(seed)
+	for _, dir := range []string{"fs", "work", "docker"} {
+		mode := os.FileMode(0700)
+		if dir == "fs" {
+			mode = 0755
+		}
+		if err := os.Mkdir(filepath.Join(seed, dir), mode); err != nil {
+			return err
+		}
+	}
+	image := upperDiskPath(base, name)
+	cmd := exec.CommandContext(ctx, "mkfs.ext4", "-q", "-F", "-m", "0", "-E", "nodiscard,lazy_itable_init=1", "-d", seed, image, fmt.Sprintf("%dG", size))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(image)
+		return fmt.Errorf("formatting solo disk: %w: %s", err, out)
+	}
+	return nil
 }

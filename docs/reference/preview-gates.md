@@ -92,4 +92,11 @@ Lets each `ActorTemplate` store actor snapshots under its own object-storage URI
 - Version: introduced in v1.0 (off by default).
 - Docs: [Snapshot Storage Layout](api-guide.md#snapshot-storage-layout), [Snapshot storage](../guides/operator-install.md#snapshot-storage)
 
+### `RootfsUpperDisks`
+
+Puts each microVM container's writable rootfs upper on its own virtio-blk ext4 disk.
+
+- Enable: `--preview=RootfsUpperDisks` on the server.
+- Version: introduced in v1.2 (off by default).
+
 <!-- END GENERATED: preview-gates -->
