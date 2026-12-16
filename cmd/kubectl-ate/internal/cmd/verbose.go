@@ -75,6 +75,14 @@ func loadKubeConfig(errOut io.Writer, kubeconfigPath, contextName string) (*rest
 func newAPIClient(cmd *cobra.Command) (*ateclient.Client, error) {
 	ctx := cmd.Context()
 	errOut := cmd.ErrOrStderr()
+	if credBundle != "" || caFile != "" {
+		if credBundle == "" || caFile == "" || endpoint == "" {
+			return nil, usageErrorf("--credential-bundle and --ca-file must be set together, with --endpoint")
+		}
+		vlogf(errOut, vBasic, "Connecting to ate-api-server at %s with a client certificate", endpoint)
+		return ateclient.NewCertificateClient(ctx, endpoint, caFile, credBundle, traceEnabled,
+			grpc.WithChainUnaryInterceptor(newLoggingUnaryInterceptor(errOut)))
+	}
 	warnSharedIdentity(errOut, tokenFile)
 
 	if verbosity >= vFlow {

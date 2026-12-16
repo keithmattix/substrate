@@ -245,13 +245,17 @@ func run(opts options) {
 	}
 
 	logFlagValues(ctx)
-	authenticationConfig, err := apiconfig.LoadAuthenticationConfig(*authenticationConfigFile)
-	if err != nil {
-		serverboot.Fatal(ctx, "Failed to load authentication config", err)
-	}
-	authCfg, err := buildJWTProviders(ctx, authenticationConfig)
-	if err != nil {
-		serverboot.Fatal(ctx, "Failed to initialize JWT providers", err)
+	// With AllowMTLSOnly, the authentication config is optional.
+	var authCfg apiauthn.ServerConfig
+	if *authenticationConfigFile != "" || !opts.AllowMTLSOnly {
+		authenticationConfig, err := apiconfig.LoadAuthenticationConfig(*authenticationConfigFile)
+		if err != nil {
+			serverboot.Fatal(ctx, "Failed to load authentication config", err)
+		}
+		authCfg, err = buildJWTProviders(ctx, authenticationConfig)
+		if err != nil {
+			serverboot.Fatal(ctx, "Failed to initialize JWT providers", err)
+		}
 	}
 	authCfg.AllowMTLSOnly = opts.AllowMTLSOnly
 

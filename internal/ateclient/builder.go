@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"sync"
 
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/internal/ateapiauth"
 	"go.ate.dev/substrate/internal/clustertrustbundle"
 	"go.ate.dev/substrate/internal/grpclb"
 	"go.ate.dev/substrate/internal/installdefaults"
@@ -210,6 +212,47 @@ func dialDirect(ctx context.Context, kubeconfigPath, k8sContext, endpoint, token
 		conn:          conn,
 		cancel:        func() {},
 	}, nil
+}
+
+// NewCertificateClient connects to ate-api-server at endpoint over mTLS,
+// verifying it with the CA bundle in caFile and presenting the client
+// certificate in credBundle. It reads no kubeconfig, for installs without
+// Kubernetes.
+func NewCertificateClient(ctx context.Context, endpoint, caFile, credBundle string, traceEnabled bool, extraOpts ...grpc.DialOption) (*Client, error) {
+	tp, err := initTracing(ctx, traceEnabled)
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize tracing: %w", err)
+	}
+	opts, err := ateapiauth.DialOptions(ateapiauth.ClientConfig{
+		CAFile:           caFile,
+		ServerName:       apiServerName(),
+		ClientCredBundle: credBundle,
+	})
+	if err != nil {
+		return nil, errors.Join(err, shutdownTracing(ctx, tp))
+	}
+	opts = append(opts, grpc.WithStatsHandler(otelgrpc.NewClientHandler()))
+	if traceEnabled {
+		opts = append(opts, grpc.WithChainUnaryInterceptor(newTraceInterceptor()))
+	}
+	opts = append(opts, extraOpts...)
+	conn, err := grpc.NewClient(endpoint, opts...)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("failed to dial manual endpoint: %w", err), shutdownTracing(ctx, tp))
+	}
+	return &Client{
+		ControlClient:  ateapi.NewControlClient(conn),
+		conn:           conn,
+		cancel:         func() {},
+		tracerProvider: tp,
+	}, nil
+}
+
+func shutdownTracing(ctx context.Context, tp *sdktrace.TracerProvider) error {
+	if tp == nil {
+		return nil
+	}
+	return tp.Shutdown(ctx)
 }
 
 // LoadKubeConfig loads a Kubernetes client configuration from the specified kubeconfig path and context.

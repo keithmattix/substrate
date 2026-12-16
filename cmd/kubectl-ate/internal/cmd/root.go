@@ -35,6 +35,8 @@ var (
 	k8sContext   string
 	endpoint     string
 	tokenFile    string
+	caFile       string
+	credBundle   string
 	outputFmt    string
 	traceEnabled bool
 	verbosity    int
@@ -147,6 +149,8 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&k8sContext, "context", "", "kubeconfig context to use")
 	rootCmd.PersistentFlags().StringVar(&endpoint, "endpoint", "", "manual override for the gRPC target (e.g., localhost:8080); if omitted, automatically port-forwards")
 	rootCmd.PersistentFlags().StringVar(&tokenFile, "token-file", "", "path to a bearer token for ate-api authentication, or - for stdin (defaults to a Kubernetes ServiceAccount token)")
+	rootCmd.PersistentFlags().StringVar(&caFile, "ca-file", "", "CA bundle that verifies ate-api-server at --endpoint, instead of the cluster's trust bundle; requires --credential-bundle")
+	rootCmd.PersistentFlags().StringVar(&credBundle, "credential-bundle", "", "PEM client certificate and key to authenticate with over mTLS, instead of a bearer token; requires --endpoint and --ca-file")
 	rootCmd.PersistentFlags().StringVarP(&outputFmt, "output", "o", "table", "output format: table, json, or yaml")
 	rootCmd.PersistentFlags().BoolVar(&traceEnabled, "trace", false, "enable tracing for the request")
 	rootCmd.PersistentFlags().CountVarP(&verbosity, "verbose", "v", "output verbosity; may be repeated (e.g. -v, -vv, -vvvvv)")
