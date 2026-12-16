@@ -35,7 +35,9 @@ import (
 	"go.ate.dev/substrate/internal/preview"
 	"go.ate.dev/substrate/internal/resources"
 	"go.opentelemetry.io/otel/attribute"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -221,6 +223,11 @@ func (s *RPCService) GetActor(ctx context.Context, req *ateapi.GetActorRequest) 
 		return nil, apierror.NotFound("Actor %s not found", actorRef).WithCause(err)
 	} else if err != nil {
 		return nil, fmt.Errorf("while getting actor from DB: %w", err)
+	}
+	if grpc.ServerTransportStreamFromContext(ctx) != nil {
+		if err := grpc.SetHeader(ctx, metadata.Pairs("x-solo-cold-restart", "checkpoint")); err != nil {
+			return nil, err
+		}
 	}
 	return actor, nil
 }

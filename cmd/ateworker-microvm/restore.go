@@ -124,6 +124,9 @@ func (s *AteWorkerService) RestoreWorkload(ctx context.Context, req *ateworkerpb
 		return nil, err
 	}
 
+	if _, solo := soloDisk(req.GetSpec().GetContainers()); solo && fidelity != req.GetFidelity() {
+		return nil, apierror.FailedPrecondition("a kbx disk snapshot needs its matching VM memory; resume on the original runtime before restarting")
+	}
 	if err := s.tunnel.Deactivate(ctx, workerstats.ActorAttributionFromRequest(req)); err != nil {
 		return nil, err
 	}

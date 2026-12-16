@@ -30,6 +30,7 @@ import (
 	"go.ate.dev/substrate/internal/resources"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -178,6 +179,11 @@ func (w *ActorWorkflow) ensureMarkedSuspending(ctx context.Context, actorRef res
 		return actor, nil
 	}
 	snapshotName := resources.NewSnapshotName()
+	fidelity := actorTemplate.GetSnapshotConfig().GetPreferredFidelity()
+	restart := metadata.ValueFromIncomingContext(ctx, "x-solo-cold-restart")
+	if len(restart) == 1 && restart[0] == "true" && fidelity == ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY {
+		fidelity = ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS
+	}
 
 	// Fail here rather than at checkpoint time if the template's location
 	// cannot produce a usable URI: nothing has been written yet.
@@ -196,7 +202,7 @@ func (w *ActorWorkflow) ensureMarkedSuspending(ctx context.Context, actorRef res
 		snap := newDurableSnapshot(
 			gen,
 			ateapi.SnapshotOwner_SNAPSHOT_OWNER_ACTOR,
-			actorTemplate.GetSnapshotConfig().GetPreferredFidelity(),
+			fidelity,
 			actorTemplate.GetMetadata().GetUid(),
 			uri.Name(),
 			uri.String(),
@@ -247,7 +253,10 @@ func (w *ActorWorkflow) ensureAteletSuspended(ctx context.Context, actorRef reso
 	// actor is currently running (recorded on-node at Run/Restore) and pins it
 	// into the snapshot manifest.
 	inProgressSnap := snapshotAtLatestGeneration(actor.GetStatus())
-	fidelity := fidelityToAtelet(actorTemplate.GetSnapshotConfig().GetPreferredFidelity())
+	fidelity := fidelityToAtelet(inProgressSnap.GetFidelity())
+	if fidelity == ateletpb.SnapshotFidelity_SNAPSHOT_FIDELITY_UNSPECIFIED {
+		fidelity = fidelityToAtelet(actorTemplate.GetSnapshotConfig().GetPreferredFidelity())
+	}
 	req := &ateletpb.CheckpointRequest{
 		WorkerPodUid:          assignment.GetWorkerPodUid(),
 		Atespace:              actor.GetMetadata().GetAtespace(),
