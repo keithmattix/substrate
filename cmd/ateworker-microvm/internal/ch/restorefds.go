@@ -73,6 +73,10 @@ func LaunchVMM(ctx context.Context, o LaunchVMMOptions) (*child.Process, *Client
 	// Deliberately NOT exec.CommandContext: the VMM must outlive the RPC whose
 	// ctx launched it. The caller owns cmd; WaitReady honors ctx.
 	cmd := exec.Command(bin, "--api-socket", o.APISocket)
+	if os.Getenv("SOLO_KBX_WORKER") == "1" {
+		cmd = exec.Command("/usr/bin/setpriv", "--no-new-privs", "--clear-groups", "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--", bin, "--api-socket", o.APISocket)
+		cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	}
 	cmd.Stdout = o.Stdout
 	cmd.Stderr = o.Stderr
 	cmd.SysProcAttr = o.SysProcAttr

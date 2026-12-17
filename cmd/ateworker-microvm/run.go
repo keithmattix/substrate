@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -717,15 +718,33 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			spec.Process.Args = args[:len(args)-1]
 		}
 		caps := spec.Process.Capabilities.Bounding
-		idx := slices.Index(caps, "CAP_SOLO_DOCKER")
-		if idx >= 0 {
-			if !solo || !slices.Contains(args, "--docker") {
-				return nil, fmt.Errorf("SOLO_DOCKER requires a dedicated kbx workload")
+		docker := slices.Contains(caps, "CAP_SOLO_DOCKER")
+		if docker && (!solo || !slices.Contains(args, "--docker")) {
+			return nil, fmt.Errorf("SOLO_DOCKER requires a dedicated kbx workload")
+		}
+		resolved := make([]string, 0, len(caps))
+		for _, cap := range caps {
+			switch cap {
+			case "CAP_SOLO_DOCKER":
+				continue
+			case "CAP_SOLO_SYS_PTRACE", "CAP_SOLO_NET_RAW", "CAP_SOLO_MKNOD":
+				if !solo {
+					return nil, fmt.Errorf("%s requires a dedicated kbx workload", cap)
+				}
+				cap = "CAP_" + strings.TrimPrefix(cap, "CAP_SOLO_")
 			}
-			caps = slices.Delete(slices.Clone(caps), idx, idx+1)
-			caps = append(caps, "CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_RAW")
-			spec.Process.Capabilities = &specs.LinuxCapabilities{Bounding: caps, Permitted: caps, Effective: caps}
+			resolved = append(resolved, cap)
+		}
+		if docker {
+			for _, cap := range []string{"CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_RAW"} {
+				if !slices.Contains(resolved, cap) {
+					resolved = append(resolved, cap)
+				}
+			}
 			spec.Mounts = append(spec.Mounts, specs.Mount{Destination: "/run", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=755"}})
+		}
+		if !slices.Equal(caps, resolved) {
+			spec.Process.Capabilities = &specs.LinuxCapabilities{Bounding: resolved, Permitted: resolved, Effective: resolved}
 		}
 		// Compose the bundle rootfs from the node's cached image layers (an
 		// overlay mounted in this pod's namespace; no-op for bundles without an
@@ -747,7 +766,7 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			bundle:       bundle,
 			bundleRootfs: bundleRootfs,
 			spec:         spec,
-			soloDocker:   idx >= 0,
+			soloDocker:   docker,
 			imageMounts:  c.GetImageVolumeMounts(),
 		}
 	}

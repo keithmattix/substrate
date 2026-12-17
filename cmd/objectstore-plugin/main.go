@@ -85,6 +85,7 @@ func run(opts options) {
 	}
 	mode := os.Args[1]
 	flags := pflag.NewFlagSet(mode, pflag.ExitOnError)
+	controlGID := flags.Int("solo-control-gid", 0, "Group allowed to connect to the local control socket")
 	socket := flags.String("socket", "", "Unix socket to serve on, or to check in healthcheck mode")
 	root := flags.String("root", nodepath.BasePath, "node mode: the only directory tree local snapshot and asset files may be read from or written to")
 	uploadMemory := flags.String("upload-memory-budget", resource.NewQuantity(objectstorage.DefaultUploadMemory, resource.BinarySI).String(), "node mode: shared memory reservations for snapshot compression and upload buffers, as a Kubernetes quantity; uploads wait for capacity")
@@ -197,6 +198,17 @@ func run(opts options) {
 	lis, err := pluginsocket.Listen(*socket)
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to listen", err)
+	}
+	if *controlGID != 0 {
+		if *controlGID < 0 || os.Args[1] != "control" || os.Getenv("SOLO_KBX_WORKER") != "1" {
+			serverboot.Fatal(ctx, "Invalid Solo control socket group", fmt.Errorf("gid %d", *controlGID))
+		}
+		if err := os.Chown(*socket, -1, *controlGID); err != nil {
+			serverboot.Fatal(ctx, "Setting socket group", err)
+		}
+		if err := os.Chmod(*socket, 0660); err != nil {
+			serverboot.Fatal(ctx, "Setting socket permissions", err)
+		}
 	}
 
 	// Finish in-flight transfers on SIGTERM. The pod's grace period bounds
