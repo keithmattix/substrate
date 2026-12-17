@@ -108,11 +108,11 @@ func (w *ActorWorkflow) SuspendActor(ctx context.Context, actorRef resources.Act
 	if err != nil {
 		return nil, err
 	}
-	// A SUSPENDED actor has nothing left to do, whatever the mode and wherever
-	// its snapshot is: atelet uploads a node-local snapshot in the background.
-	// These successes report no pool, and cannot: the previous attempt
-	// released the worker, so the record names none (#957).
 	if actor.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_SUSPENDED {
+		flush := metadata.ValueFromIncomingContext(ctx, "x-solo-flush")
+		if mode == suspendSync && len(flush) == 1 && flush[0] == "true" {
+			return w.ensureTagSourceSnapshotDurable(leaseCtx, actorRef, actor)
+		}
 		return actor, nil
 	}
 	var marked *ateapi.Actor

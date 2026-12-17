@@ -31,6 +31,7 @@ import (
 	"go.ate.dev/substrate/internal/proto/ateletpb"
 	"go.ate.dev/substrate/internal/resources"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -1082,5 +1083,27 @@ func TestTagActorSnapshot_PreservesCapabilities(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantCaps, tag.GetStatus().GetSnapshot().GetCapabilities(), protocmp.Transform()); diff != "" {
 		t.Errorf("final tag snapshot capabilities mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestShutdownPromotesPausedSnapshot(t *testing.T) {
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("x-solo-flush", "true"))
+	st := newTestPersistence(t)
+	tmpl := seedSubstrateTemplate(t, ctx, st, "sub-tmpl")
+	w, node, objects := newWireFinalizeWorkflow(t, st)
+	actor, uri := seedTagSource(t, ctx, st, objects, tmpl, "paused", "manifest.json")
+	actor = mustUpdateActorStatus(t, ctx, st, actor, func(s *ateapi.ActorStatus) {
+		s.AssignedNode = "node-1"
+		s.Snapshots[0].Locality = "node-1"
+		s.Snapshots[0].DurableSnapshot.State = ateapi.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_PENDING
+	})
+	report := &ateletpb.SnapshotReport{Snapshot: &ateletpb.Snapshot{SnapshotUuid: uri.Name(), Generation: 1, Fidelity: ateletpb.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY, Object: &ateletpb.ObjectStorage{SnapshotUri: uri.String()}}}
+	node.promoteState = &ateletpb.ActorSnapshotState{LatestLocal: report, LatestDurable: proto.CloneOf(report)}
+	got, err := w.SuspendActor(ctx, resources.ActorRef{Atespace: "team-a", Name: "paused"}, store.PreconditionFrom(actor), suspendSync)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Snapshots[0].GetDurableSnapshot().GetState() != ateapi.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED || got.Status.LastAssignedGeneration != 1 {
+		t.Fatal("shutdown did not make the existing generation durable")
 	}
 }
