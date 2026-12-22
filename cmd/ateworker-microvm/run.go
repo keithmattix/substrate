@@ -717,23 +717,11 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			spec.Process.Args = args[:len(args)-1]
 		}
 		caps := spec.Process.Capabilities.Bounding
-		docker := slices.Contains(caps, "CAP_KBX_DOCKER")
-		if docker && (!kbx || !slices.Contains(args, "--docker")) {
-			return nil, fmt.Errorf("KBX_DOCKER requires a dedicated kbx workload")
-		}
-		resolved := make([]string, 0, len(caps))
-		for _, cap := range caps {
-			if cap == "CAP_KBX_DOCKER" {
-				continue
-			}
-			resolved = append(resolved, cap)
+		resolved, docker, err := resolveKBXDockerCapabilities(args, caps, kbx)
+		if err != nil {
+			return nil, err
 		}
 		if docker {
-			for _, cap := range []string{"CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN"} {
-				if !slices.Contains(resolved, cap) {
-					resolved = append(resolved, cap)
-				}
-			}
 			spec.Mounts = append(spec.Mounts, specs.Mount{Destination: "/run", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=755"}})
 		}
 		if !slices.Equal(caps, resolved) {
@@ -764,6 +752,30 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 		}
 	}
 	return ctrs, nil
+}
+
+func resolveKBXDockerCapabilities(args, caps []string, kbx bool) ([]string, bool, error) {
+	docker := slices.Contains(caps, "CAP_KBX_DOCKER")
+	if docker && (!kbx || !slices.Contains(args, "--docker")) {
+		return nil, false, fmt.Errorf("KBX_DOCKER requires a dedicated kbx workload")
+	}
+	resolved := make([]string, 0, len(caps))
+	for _, capability := range caps {
+		if capability != "CAP_KBX_DOCKER" {
+			resolved = append(resolved, capability)
+		}
+	}
+	if docker {
+		for _, capability := range []string{
+			"CAP_AUDIT_WRITE", "CAP_KILL", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_BIND_SERVICE",
+			"CAP_NET_RAW", "CAP_SYS_ADMIN",
+		} {
+			if !slices.Contains(resolved, capability) {
+				resolved = append(resolved, capability)
+			}
+		}
+	}
+	return resolved, docker, nil
 }
 
 // stageMergedRootfs assembles each container's merged rootfs on the host

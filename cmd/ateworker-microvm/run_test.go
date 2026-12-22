@@ -235,6 +235,32 @@ func TestWorkloadIDs(t *testing.T) {
 	}
 }
 
+func TestKBXDockerCapabilitiesSupportNestedContainers(t *testing.T) {
+	base := []string{
+		"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_SETFCAP",
+		"CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT", "CAP_KBX_DOCKER",
+	}
+	got, docker, err := resolveKBXDockerCapabilities([]string{"/kbx-guest", "--docker"}, base, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !docker {
+		t.Fatal("KBX_DOCKER was not recognized")
+	}
+	for _, capability := range []string{
+		"CAP_AUDIT_WRITE", "CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID",
+		"CAP_KILL", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_RAW",
+		"CAP_SETFCAP", "CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_ADMIN", "CAP_SYS_CHROOT",
+	} {
+		if !slices.Contains(got, capability) {
+			t.Errorf("nested Docker capability set omits %s: %v", capability, got)
+		}
+	}
+	if slices.Contains(got, "CAP_SYS_PTRACE") {
+		t.Errorf("nested Docker capability set includes CAP_SYS_PTRACE: %v", got)
+	}
+}
+
 func TestKernelParamsDebugConsole(t *testing.T) {
 	prodParams := (&AteWorkerService{guestDebug: false}).kernelParams()
 	for _, forbidden := range []string{"agent.debug_console", "agent.debug_console_vport", "1026"} {
