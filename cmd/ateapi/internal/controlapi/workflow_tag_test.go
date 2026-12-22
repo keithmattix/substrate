@@ -1087,7 +1087,7 @@ func TestTagActorSnapshot_PreservesCapabilities(t *testing.T) {
 }
 
 func TestShutdownPromotesPausedSnapshot(t *testing.T) {
-	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("x-solo-flush", "true"))
+	ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("x-kbx-preserve-checkpoint", "true"))
 	st := newTestPersistence(t)
 	tmpl := seedSubstrateTemplate(t, ctx, st, "sub-tmpl")
 	w, node, objects := newWireFinalizeWorkflow(t, st)

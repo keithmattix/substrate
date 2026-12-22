@@ -26,7 +26,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -223,8 +222,8 @@ type actorContainer struct {
 	bundle       string
 	bundleRootfs string
 	// spec is the container's OCI spec shaped for micro-VM execution.
-	spec       *specs.Spec
-	soloDocker bool
+	spec      *specs.Spec
+	kbxDocker bool
 	// imageMounts are the image volumes this container mounts, and where.
 	imageMounts []*ateworkerpb.VolumeMount
 }
@@ -477,8 +476,8 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 	upperJoined := false
 	go func() {
 		err := stageRootfsUpper(ctx, p.actorDirs, p.rootfsUpperSnapshotDir, containerNames(containers))
-		if size, solo := soloDisk(containers); solo && err == nil && p.rootfsUpperSnapshotDir == "" {
-			err = makeSoloDisk(ctx, rootfsUpperDir(p.actorDirs), containers[0].GetName(), size)
+		if size, kbx := kbxDisk(containers); kbx && err == nil && p.rootfsUpperSnapshotDir == "" {
+			err = makeKBXDisk(ctx, rootfsUpperDir(p.actorDirs), containers[0].GetName(), size)
 		}
 		upperDone <- err
 	}()
@@ -563,7 +562,7 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 		return err
 	}
 
-	if _, solo := soloDisk(containers); !solo && s.upperDisks && p.rootfsUpperSnapshotDir == "" {
+	if _, kbx := kbxDisk(containers); !kbx && s.upperDisks && p.rootfsUpperSnapshotDir == "" {
 		img := paths[assetUpperDisk]
 		if img == "" {
 			return fmt.Errorf("the RootfsUpperDisks preview gate needs the SandboxConfig to define the %q asset", assetUpperDisk)
@@ -713,30 +712,24 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			return nil, fmt.Errorf("while shaping the OCI spec for %q: %w", cn, err)
 		}
 		args := spec.Process.Args
-		_, solo := soloDisk(containers)
-		if solo {
+		_, kbx := kbxDisk(containers)
+		if kbx {
 			spec.Process.Args = args[:len(args)-1]
 		}
 		caps := spec.Process.Capabilities.Bounding
-		docker := slices.Contains(caps, "CAP_SOLO_DOCKER")
-		if docker && (!solo || !slices.Contains(args, "--docker")) {
-			return nil, fmt.Errorf("SOLO_DOCKER requires a dedicated kbx workload")
+		docker := slices.Contains(caps, "CAP_KBX_DOCKER")
+		if docker && (!kbx || !slices.Contains(args, "--docker")) {
+			return nil, fmt.Errorf("KBX_DOCKER requires a dedicated kbx workload")
 		}
 		resolved := make([]string, 0, len(caps))
 		for _, cap := range caps {
-			switch cap {
-			case "CAP_SOLO_DOCKER":
+			if cap == "CAP_KBX_DOCKER" {
 				continue
-			case "CAP_SOLO_SYS_PTRACE", "CAP_SOLO_NET_RAW", "CAP_SOLO_MKNOD":
-				if !solo {
-					return nil, fmt.Errorf("%s requires a dedicated kbx workload", cap)
-				}
-				cap = "CAP_" + strings.TrimPrefix(cap, "CAP_SOLO_")
 			}
 			resolved = append(resolved, cap)
 		}
 		if docker {
-			for _, cap := range []string{"CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN", "CAP_NET_RAW"} {
+			for _, cap := range []string{"CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_NET_ADMIN"} {
 				if !slices.Contains(resolved, cap) {
 					resolved = append(resolved, cap)
 				}
@@ -766,7 +759,7 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			bundle:       bundle,
 			bundleRootfs: bundleRootfs,
 			spec:         spec,
-			soloDocker:   docker,
+			kbxDocker:    docker,
 			imageMounts:  c.GetImageVolumeMounts(),
 		}
 	}
@@ -991,7 +984,7 @@ func (s *AteWorkerService) startActorContainers(ctx context.Context, ac *agentCo
 // Its spec binds every declared volume at its mount path.
 func (s *AteWorkerService) startRootfsContainer(ctx context.Context, ac *agentConn, attribution resources.ActorAttribution, vsockPath string, c actorContainer, disk *kata.UpperDisk) error {
 	cCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	if c.soloDocker && disk != nil {
+	if c.kbxDocker && disk != nil {
 		c.spec.Mounts = append(c.spec.Mounts, specs.Mount{Destination: "/var/lib/docker", Type: "bind", Source: filepath.Join(disk.MountPoint, "docker"), Options: []string{"bind", "rw"}})
 	}
 	err := ac.StartRootfsContainer(cCtx, c.id, c.spec, disk)

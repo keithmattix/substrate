@@ -114,11 +114,12 @@ func (s *AteWorkerService) hostActor(ctx context.Context, attribution resources.
 	}
 
 	session, err := actornet.ServeSandbox(ctx, actornet.SandboxNetworkConfig{
-		ActorUID:   uid,
-		Veth:       true,
-		EgressPort: s.tunnel.EgressPort,
-		DNSPolicy:  s.tunnel.ActorEgressPolicy(attribution),
-		Families:   s.families,
+		ActorUID:    uid,
+		Veth:        true,
+		EgressPort:  s.tunnel.EgressPort,
+		DNSPolicy:   s.tunnel.ActorEgressPolicy(attribution),
+		DNSResolver: s.tunnel.ActorDNSResolver(attribution),
+		Families:    s.families,
 	}, s.tunnel.Egress, s.tunnel.DNSRelay)
 	if err != nil {
 		evict()

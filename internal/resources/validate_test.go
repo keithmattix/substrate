@@ -547,18 +547,17 @@ func TestValidateProjectedPath(t *testing.T) {
 	})
 }
 
-func TestSoloGuestCapabilities(t *testing.T) {
-	caps := []string{"SOLO_SYS_PTRACE", "SOLO_NET_RAW", "SOLO_MKNOD"}
+func TestKBXGuestCapabilities(t *testing.T) {
 	path := field.NewPath("add")
-	t.Setenv("SOLO_KBX_WORKER", "")
-	if errs := ValidateAddCapabilities(path, caps); len(errs) != len(caps) {
+	t.Setenv("KBX_WORKER", "")
+	if errs := ValidateAddCapabilities(path, []string{"KBX_DOCKER"}); len(errs) != 1 {
 		t.Fatalf("shared worker accepted guest capabilities: %v", errs)
 	}
-	t.Setenv("SOLO_KBX_WORKER", "1")
-	if errs := ValidateAddCapabilities(path, caps); len(errs) != 0 {
+	t.Setenv("KBX_WORKER", "1")
+	if errs := ValidateAddCapabilities(path, []string{"KBX_DOCKER"}); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if errs := ValidateAddCapabilities(path, []string{"SOLO_SYS_ADMIN", "SYS_PTRACE"}); len(errs) != 2 {
+	if errs := ValidateAddCapabilities(path, []string{"KBX_SYS_PTRACE", "KBX_NET_RAW", "KBX_MKNOD", "SYS_PTRACE"}); len(errs) != 4 {
 		t.Fatalf("accepted unlisted capabilities: %v", errs)
 	}
 }

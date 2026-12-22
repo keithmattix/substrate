@@ -485,11 +485,8 @@ func ValidateAddCapabilities(fldPath *field.Path, caps []string) field.ErrorList
 			errs = append(errs, err)
 			continue
 		}
-		if os.Getenv("SOLO_KBX_WORKER") == "1" {
-			switch c {
-			case "SOLO_DOCKER", "SOLO_SYS_PTRACE", "SOLO_NET_RAW", "SOLO_MKNOD":
-				continue
-			}
+		if os.Getenv("KBX_WORKER") == "1" && c == "KBX_DOCKER" {
+			continue
 		}
 		if !AllowedAddCapabilities.Has(c) {
 			errs = append(errs, field.NotSupported(p, c, sets.List(AllowedAddCapabilities)))

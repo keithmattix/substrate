@@ -109,7 +109,7 @@ func (w *ActorWorkflow) SuspendActor(ctx context.Context, actorRef resources.Act
 		return nil, err
 	}
 	if actor.GetStatus().GetState() == ateapi.ActorState_ACTOR_STATE_SUSPENDED {
-		flush := metadata.ValueFromIncomingContext(ctx, "x-solo-flush")
+		flush := metadata.ValueFromIncomingContext(ctx, "x-kbx-preserve-checkpoint")
 		if mode == suspendSync && len(flush) == 1 && flush[0] == "true" {
 			return w.ensureTagSourceSnapshotDurable(leaseCtx, actorRef, actor)
 		}
@@ -180,7 +180,7 @@ func (w *ActorWorkflow) ensureMarkedSuspending(ctx context.Context, actorRef res
 	}
 	snapshotName := resources.NewSnapshotName()
 	fidelity := actorTemplate.GetSnapshotConfig().GetPreferredFidelity()
-	restart := metadata.ValueFromIncomingContext(ctx, "x-solo-cold-restart")
+	restart := metadata.ValueFromIncomingContext(ctx, "x-kbx-cold-restart")
 	if len(restart) == 1 && restart[0] == "true" && fidelity == ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY {
 		fidelity = ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS
 	}
