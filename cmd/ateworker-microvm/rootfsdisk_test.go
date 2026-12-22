@@ -136,7 +136,7 @@ func TestUpperDisksOrderAndGuestOverlay(t *testing.T) {
 	if !slices.Equal(devices, []string{"/dev/vda", "/dev/vdb"}) {
 		t.Fatalf("devices %v", devices)
 	}
-	cfg := buildVMConfig("uid", "/vmlinux", "/rootfs.img", "", "/c.log", 256, 1, true, false, disks)
+	cfg := buildVMConfig("uid", "/vmlinux", "/rootfs.img", "", "/c.log", 256, 1, true, disks)
 	if len(cfg.Disks) != 2 || cfg.Pmem[0].File != "/rootfs.img" {
 		t.Fatalf("vm config disks %+v pmem %+v", cfg.Disks, cfg.Pmem)
 	}
