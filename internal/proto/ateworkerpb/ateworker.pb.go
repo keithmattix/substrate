@@ -1810,7 +1810,12 @@ func (x *RestoreWorkloadRequest) GetActivationUid() string {
 type RestoreWorkloadResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The epoch this worker process registered with.
-	WorkerEpoch   int64 `protobuf:"varint,1,opt,name=worker_epoch,json=workerEpoch,proto3" json:"worker_epoch,omitempty"`
+	WorkerEpoch int64 `protobuf:"varint,1,opt,name=worker_epoch,json=workerEpoch,proto3" json:"worker_epoch,omitempty"`
+	// The fidelity the worker restored the actor at. It is lower than the
+	// request's when the snapshot cannot serve the requested fidelity: a
+	// ROOTFS restore of a MEMORY snapshot whose rootfs is only consistent with
+	// its memory restores at VOLUMES.
+	Fidelity      SnapshotFidelity `protobuf:"varint,2,opt,name=fidelity,proto3,enum=ateworker.SnapshotFidelity" json:"fidelity,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1850,6 +1855,13 @@ func (x *RestoreWorkloadResponse) GetWorkerEpoch() int64 {
 		return x.WorkerEpoch
 	}
 	return 0
+}
+
+func (x *RestoreWorkloadResponse) GetFidelity() SnapshotFidelity {
+	if x != nil {
+		return x.Fidelity
+	}
+	return SnapshotFidelity_SNAPSHOT_FIDELITY_UNSPECIFIED
 }
 
 type GetWorkloadStatsRequest struct {
@@ -2354,9 +2366,10 @@ const file_internal_proto_ateworkerpb_ateworker_proto_rawDesc = "" +
 	"\x16RuntimeAssetPathsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x11\n" +
-	"\x0f_egress_gateway\"<\n" +
+	"\x0f_egress_gateway\"u\n" +
 	"\x17RestoreWorkloadResponse\x12!\n" +
-	"\fworker_epoch\x18\x01 \x01(\x03R\vworkerEpoch\"6\n" +
+	"\fworker_epoch\x18\x01 \x01(\x03R\vworkerEpoch\x127\n" +
+	"\bfidelity\x18\x02 \x01(\x0e2\x1b.ateworker.SnapshotFidelityR\bfidelity\"6\n" +
 	"\x17GetWorkloadStatsRequest\x12\x1b\n" +
 	"\tactor_uid\x18\x01 \x01(\tR\bactorUid\"\xef\x04\n" +
 	"\x13WorkloadStatsSample\x12\x1a\n" +
@@ -2472,26 +2485,27 @@ var file_internal_proto_ateworkerpb_ateworker_proto_depIdxs = []int32{
 	6,  // 25: ateworker.RestoreWorkloadRequest.egress_gateway:type_name -> ateworker.EgressGateway
 	11, // 26: ateworker.RestoreWorkloadRequest.resources:type_name -> ateworker.ResourceRequirements
 	2,  // 27: ateworker.RestoreWorkloadRequest.actor_dirs:type_name -> ateworker.ActorDirs
-	1,  // 28: ateworker.WorkloadStatsSample.source:type_name -> ateworker.StatsSource
-	23, // 29: ateworker.GetWorkloadStatsResponse.sample:type_name -> ateworker.WorkloadStatsSample
-	23, // 30: ateworker.GetActiveWorkloadStatsResponse.samples:type_name -> ateworker.WorkloadStatsSample
-	5,  // 31: ateworker.Worker.RunWorkload:input_type -> ateworker.RunWorkloadRequest
-	17, // 32: ateworker.Worker.CheckpointWorkload:input_type -> ateworker.CheckpointWorkloadRequest
-	20, // 33: ateworker.Worker.RestoreWorkload:input_type -> ateworker.RestoreWorkloadRequest
-	22, // 34: ateworker.Worker.GetWorkloadStats:input_type -> ateworker.GetWorkloadStatsRequest
-	25, // 35: ateworker.Worker.GetActiveWorkloadStats:input_type -> ateworker.GetActiveWorkloadStatsRequest
-	3,  // 36: ateworker.Worker.TerminateWorkload:input_type -> ateworker.TerminateWorkloadRequest
-	16, // 37: ateworker.Worker.RunWorkload:output_type -> ateworker.RunWorkloadResponse
-	18, // 38: ateworker.Worker.CheckpointWorkload:output_type -> ateworker.CheckpointWorkloadResponse
-	21, // 39: ateworker.Worker.RestoreWorkload:output_type -> ateworker.RestoreWorkloadResponse
-	24, // 40: ateworker.Worker.GetWorkloadStats:output_type -> ateworker.GetWorkloadStatsResponse
-	26, // 41: ateworker.Worker.GetActiveWorkloadStats:output_type -> ateworker.GetActiveWorkloadStatsResponse
-	4,  // 42: ateworker.Worker.TerminateWorkload:output_type -> ateworker.TerminateWorkloadResponse
-	37, // [37:43] is the sub-list for method output_type
-	31, // [31:37] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	0,  // 28: ateworker.RestoreWorkloadResponse.fidelity:type_name -> ateworker.SnapshotFidelity
+	1,  // 29: ateworker.WorkloadStatsSample.source:type_name -> ateworker.StatsSource
+	23, // 30: ateworker.GetWorkloadStatsResponse.sample:type_name -> ateworker.WorkloadStatsSample
+	23, // 31: ateworker.GetActiveWorkloadStatsResponse.samples:type_name -> ateworker.WorkloadStatsSample
+	5,  // 32: ateworker.Worker.RunWorkload:input_type -> ateworker.RunWorkloadRequest
+	17, // 33: ateworker.Worker.CheckpointWorkload:input_type -> ateworker.CheckpointWorkloadRequest
+	20, // 34: ateworker.Worker.RestoreWorkload:input_type -> ateworker.RestoreWorkloadRequest
+	22, // 35: ateworker.Worker.GetWorkloadStats:input_type -> ateworker.GetWorkloadStatsRequest
+	25, // 36: ateworker.Worker.GetActiveWorkloadStats:input_type -> ateworker.GetActiveWorkloadStatsRequest
+	3,  // 37: ateworker.Worker.TerminateWorkload:input_type -> ateworker.TerminateWorkloadRequest
+	16, // 38: ateworker.Worker.RunWorkload:output_type -> ateworker.RunWorkloadResponse
+	18, // 39: ateworker.Worker.CheckpointWorkload:output_type -> ateworker.CheckpointWorkloadResponse
+	21, // 40: ateworker.Worker.RestoreWorkload:output_type -> ateworker.RestoreWorkloadResponse
+	24, // 41: ateworker.Worker.GetWorkloadStats:output_type -> ateworker.GetWorkloadStatsResponse
+	26, // 42: ateworker.Worker.GetActiveWorkloadStats:output_type -> ateworker.GetActiveWorkloadStatsResponse
+	4,  // 43: ateworker.Worker.TerminateWorkload:output_type -> ateworker.TerminateWorkloadResponse
+	38, // [38:44] is the sub-list for method output_type
+	32, // [32:38] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_internal_proto_ateworkerpb_ateworker_proto_init() }
