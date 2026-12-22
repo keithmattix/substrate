@@ -52,6 +52,16 @@ type Relay struct {
 	// --- End Kagent ---
 }
 
+type Resolver interface {
+	ResolveDNS(context.Context, []byte) ([]byte, error)
+}
+
+type ResolverFunc func(context.Context, []byte) ([]byte, error)
+
+func (f ResolverFunc) ResolveDNS(ctx context.Context, query []byte) ([]byte, error) {
+	return f(ctx, query)
+}
+
 // NewRelay reads nameservers from resolvConfPath and forwards to each on port 53.
 // It reports its metrics on meter.
 func NewRelay(resolvConfPath string, meter metric.Meter) (*Relay, error) {
@@ -117,8 +127,8 @@ func NewRelayForUpstreams(upstreams []string) (*Relay, error) {
 
 // serveOn serves DNS on netC's sockets, which the caller has already bound,
 // and dials upstreams with netC's dialer.
-func (r *Relay) serveOn(ctx context.Context, netC *netConn, policy PolicySource) (*Server, error) {
+func (r *Relay) serveOn(ctx context.Context, netC *netConn, policy PolicySource, resolver Resolver) (*Server, error) {
 	// --- Start Kagent ---
-	return newServer(ctx, &serverConfig{upstreams: r.upstreams, policy: policy, metrics: r.metrics, staticHosts: r.staticHosts}, netC)
+	return newServer(ctx, &serverConfig{upstreams: r.upstreams, policy: policy, metrics: r.metrics, staticHosts: r.staticHosts, resolver: resolver}, netC)
 	// --- End Kagent ---
 }

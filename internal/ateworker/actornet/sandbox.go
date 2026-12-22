@@ -74,7 +74,8 @@ type SandboxNetworkConfig struct {
 
 	// DNSPolicy supplies the egress policy the actor's DNS queries are checked
 	// against. Nil refuses every query.
-	DNSPolicy dns.PolicySource
+	DNSPolicy   dns.PolicySource
+	DNSResolver dns.Resolver
 }
 
 // SetupSandboxNetwork creates isolated networking with fixed sandbox addresses.
@@ -488,7 +489,7 @@ func ServeSandbox(ctx context.Context, cfg SandboxNetworkConfig, egress egressSe
 	}()
 
 	if resolver != nil {
-		dnsServer, err := resolver.Serve(ctx, network.GatewayNetNS, cfg.DNSPolicy)
+		dnsServer, err := resolver.Serve(ctx, network.GatewayNetNS, cfg.DNSPolicy, cfg.DNSResolver)
 		if err != nil {
 			return nil, err
 		}

@@ -16,6 +16,7 @@ package dns
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"log/slog"
 	"net"
@@ -36,6 +37,8 @@ const (
 	actionReply actionKind = "Reply"
 	// actionForward the packet upstream.
 	actionForward actionKind = "Forward"
+	// actionDoH sends the packet to the egress PEP.
+	actionDoH actionKind = "DoH"
 	// actionFailover to send the request to the next upstream.
 	actionFailover actionKind = "Failover"
 	// actionDeliver the DNS response to the Actor.
@@ -45,12 +48,14 @@ const (
 // action is the decision returned by onUDPRequest, onUDPResponse,
 // onTCPRequest, and onTCPResponse.
 type action struct {
-	kind        actionKind
-	payload     []byte
-	upstreamID  uint16
-	clientAddr  net.Addr
-	upstreamIdx int
-	conn        net.PacketConn
+	kind          actionKind
+	payload       []byte
+	upstreamID    uint16
+	clientAddr    net.Addr
+	upstreamIdx   int
+	conn          net.PacketConn
+	requestHeader dnsmessage.Header
+	question      dnsmessage.Question
 }
 
 // queryPolicy decides whether a parsed DNS question is permitted.
@@ -59,25 +64,27 @@ type queryPolicy func(q dnsmessage.Question) bool
 // dnsHandler inspects DNS requests and responses and returns transport-agnostic
 // routing decisions.
 type dnsHandler struct {
-	pending *pendingRequests
-	limiter *limiter
-	allow   queryPolicy
-	metrics *metrics
+	pending  *pendingRequests
+	limiter  *limiter
+	allow    queryPolicy
+	metrics  *metrics
+	resolver Resolver
 	// --- Start Kagent ---
 	// staticHosts are the names the relay answers itself. Nil answers none.
 	staticHosts staticHosts
 	// --- End Kagent ---
 }
 
-func newDNSHandler(pending *pendingRequests, lim *limiter, allow queryPolicy, metrics *metrics) *dnsHandler {
+func newDNSHandler(pending *pendingRequests, lim *limiter, allow queryPolicy, metrics *metrics, resolver Resolver) *dnsHandler {
 	if allow == nil {
 		allow = func(dnsmessage.Question) bool { return true }
 	}
 	return &dnsHandler{
-		pending: pending,
-		limiter: lim,
-		allow:   allow,
-		metrics: metrics,
+		pending:  pending,
+		limiter:  lim,
+		allow:    allow,
+		metrics:  metrics,
+		resolver: resolver,
 	}
 }
 
@@ -172,6 +179,10 @@ func (h *dnsHandler) onUDPRequest(raw []byte, clientAddr net.Addr, upstreams []s
 	if act.kind != actionForward {
 		return act
 	}
+	if h.resolver != nil {
+		forwarded = true
+		return dohAction(hdr, cq, act.payload)
+	}
 
 	// Set to true before calling record, which takes ownership of the in-flight slot.
 	forwarded = true
@@ -253,8 +264,41 @@ func (h *dnsHandler) onUDPResponse(raw []byte, from net.Addr, conn net.PacketCon
 // returns whether to drop it, reply immediately with a synthesized error, or
 // forward a validated query on the connection's dedicated upstream stream.
 func (h *dnsHandler) onTCPRequest(raw []byte) action {
-	_, _, act := h.onRequestCommon(raw)
+	hdr, cq, act := h.onRequestCommon(raw)
+	if act.kind == actionForward && h.resolver != nil {
+		if !h.limiter.inFlight.tryAcquire() {
+			return action{kind: actionDrop}
+		}
+		return dohAction(hdr, cq, act.payload)
+	}
 	return act
+}
+
+func dohAction(hdr dnsmessage.Header, q dnsmessage.Question, raw []byte) action {
+	payload := bytes.Clone(raw)
+	binary.BigEndian.PutUint16(payload[:2], 0)
+	return action{kind: actionDoH, payload: payload, requestHeader: hdr, question: q}
+}
+
+func (h *dnsHandler) resolveDoH(ctx context.Context, act action) []byte {
+	ctx, cancel := context.WithTimeout(ctx, dnsExchangeTimeout)
+	defer cancel()
+	response, err := h.resolver.ResolveDNS(ctx, act.payload)
+	if err != nil || !protocol.ResponseSanityCheck(response) {
+		return protocol.ErrorPacket(act.requestHeader, dnsmessage.RCodeServerFailure, &act.question)
+	}
+	var p dnsmessage.Parser
+	hdr, err := p.Start(response)
+	if err != nil || hdr.ID != 0 {
+		return protocol.ErrorPacket(act.requestHeader, dnsmessage.RCodeServerFailure, &act.question)
+	}
+	q, err := p.Question()
+	if err != nil || canonicalizeQuestion(q) != act.question {
+		return protocol.ErrorPacket(act.requestHeader, dnsmessage.RCodeServerFailure, &act.question)
+	}
+	out := bytes.Clone(response)
+	binary.BigEndian.PutUint16(out[:2], act.requestHeader.ID)
+	return out
 }
 
 // onTCPResponse validates an incoming TCP DNS response frame from the

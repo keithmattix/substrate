@@ -112,6 +112,12 @@ func (h *tcpHandler) refreshDeadline(ctx context.Context, downstream, upstream n
 
 func (h *tcpHandler) onConnect(ctx context.Context, downstream net.Conn) {
 	defer downstream.Close()
+	if h.dns.resolver != nil {
+		stop := context.AfterFunc(ctx, func() { _ = downstream.Close() })
+		defer stop()
+		h.processDoHRequests(ctx, &tcpClientConn{conn: downstream})
+		return
+	}
 
 	var upstream net.Conn
 	var errs error
@@ -155,6 +161,30 @@ func (h *tcpHandler) onConnect(ctx context.Context, downstream net.Conn) {
 		h.processResponses(ctx, client, upstream)
 	}()
 	wg.Wait()
+}
+
+func (h *tcpHandler) processDoHRequests(ctx context.Context, client *tcpClientConn) {
+	for {
+		_ = client.conn.SetDeadline(time.Now().Add(h.tcpTimeout))
+		raw, err := protocol.ReadTCPFrame(client.conn)
+		if err != nil {
+			return
+		}
+		act := h.dns.onTCPRequest(raw)
+		var response []byte
+		switch act.kind {
+		case actionReply:
+			response = act.payload
+		case actionDoH:
+			response = h.dns.resolveDoH(ctx, act)
+			h.dns.limiter.inFlight.release()
+		default:
+			return
+		}
+		if err := client.writeFrame(response); err != nil {
+			return
+		}
+	}
 }
 
 func (h *tcpHandler) processRequests(

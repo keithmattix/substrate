@@ -30,7 +30,8 @@ type serverConfig struct {
 	// against. Nil refuses every query.
 	policy PolicySource
 	// metrics counts the policy decisions. Nil records nothing.
-	metrics *metrics
+	metrics  *metrics
+	resolver Resolver
 	// --- Start Kagent ---
 	// staticHosts are the names the relay answers itself.
 	staticHosts staticHosts
@@ -86,9 +87,15 @@ func newServer(
 	pool := newUDPConnPool(netC.listenPacket)
 	s.pendingRequests = newPendingRequests(s.limiter, pool)
 	// The check fetches with serveCtx, so that Stop cancels one in progress.
-	s.dns = newDNSHandler(s.pendingRequests, s.limiter, egressPolicyCheck(serveCtx, config.policy), config.metrics)
+	allow := egressPolicyCheck(serveCtx, config.policy)
+	if config.resolver != nil {
+		allow = nil
+	}
+	s.dns = newDNSHandler(s.pendingRequests, s.limiter, allow, config.metrics, config.resolver)
 	// --- Start Kagent ---
-	s.dns.staticHosts = config.staticHosts
+	if config.resolver == nil {
+		s.dns.staticHosts = config.staticHosts
+	}
 	// --- End Kagent ---
 	s.udp = newUDPHandler(netC.udp, pool, udpAddrs, s.dns, s.pendingRequests)
 	s.tcp = newTCPHandler(config.upstreams, netC.tcpListener, netC.dialer, s.dns, s.limiter)

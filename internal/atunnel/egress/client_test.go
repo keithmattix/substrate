@@ -16,12 +16,15 @@ package egress
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -90,6 +93,41 @@ func TestClientDialContext(t *testing.T) {
 	}
 	if _, err := io.WriteString(conn, "ping"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClientResolveDNS(t *testing.T) {
+	ca := newTestCA(t)
+	query := []byte{0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0, 0, 1, 0, 1}
+	gatewayAddress, _ := serveTestH2ConnectGateway(t, ca, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %q, want GET", r.Method)
+		}
+		if r.URL.Path != "/dns-query" {
+			t.Errorf("path = %q, want /dns-query", r.URL.Path)
+		}
+		if got := r.Header.Get("Accept"); got != "application/dns-message" {
+			t.Errorf("Accept = %q, want application/dns-message", got)
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
+		if err != nil {
+			t.Errorf("decoding DNS query: %v", err)
+		}
+		if !bytes.Equal(decoded, query) {
+			t.Errorf("DNS query = %x, want %x", decoded, query)
+		}
+		response := bytes.Clone(decoded)
+		response[2] |= 0x80
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(response)
+	}))
+	client := newTestClient(t, ca, withDialer(dialFixedAddress(gatewayAddress)))
+	response, err := client.ResolveDNS(context.Background(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binary.BigEndian.Uint16(response[:2]) != 0 || response[2]&0x80 == 0 {
+		t.Errorf("DNS response = %x, want an ID-zero response", response)
 	}
 }
 

@@ -298,6 +298,23 @@ func (e *Proxy) Deactivate(ctx context.Context, actorUID string) error {
 	return err
 }
 
+func (e *Proxy) ResolveDNS(ctx context.Context, actorUID string, query []byte) ([]byte, error) {
+	e.mu.Lock()
+	active := e.active[actorUID]
+	if active == nil || active.ctx.Err() != nil || !active.expiresAt.After(time.Now()) {
+		e.mu.Unlock()
+		return nil, fmt.Errorf("egress: actor %s has no active egress", actorUID)
+	}
+	resolver, ok := active.dialer.(interface {
+		ResolveDNS(context.Context, []byte) ([]byte, error)
+	})
+	e.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("egress: actor %s gateway does not support DNS", actorUID)
+	}
+	return resolver.ResolveDNS(ctx, query)
+}
+
 func (e *Proxy) handle(downstream net.Conn, active *activation) {
 	e.mu.Lock()
 	if active == nil || active.ctx.Err() != nil {

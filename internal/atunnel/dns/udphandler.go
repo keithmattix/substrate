@@ -56,6 +56,7 @@ type udpHandler struct {
 	dns           *dnsHandler
 	pending       *pendingRequests
 	sweepInterval time.Duration
+	queries       sync.WaitGroup
 }
 
 func newUDPHandler(
@@ -122,6 +123,7 @@ func (h *udpHandler) serve(ctx context.Context) error {
 	}()
 
 	wg.Wait()
+	h.queries.Wait()
 	if err := h.pool.Close(); err != nil {
 		slog.InfoContext(ctx, "dns relay: closing UDP connection pool", slog.Any("err", err))
 	}
@@ -158,6 +160,16 @@ func (h *udpHandler) processRequests(ctx context.Context) error {
 			}
 		case actionForward:
 			h.sendToUpstream(ctx, act.conn, act.upstreamID, 0, act.payload)
+		case actionDoH:
+			h.queries.Add(1)
+			go func() {
+				defer h.queries.Done()
+				defer h.dns.limiter.inFlight.release()
+				response := h.dns.resolveDoH(ctx, act)
+				if _, err := h.actorSock.WriteTo(response, from); err != nil && ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+					slog.WarnContext(ctx, "dns relay: could not return a DoH answer", slog.Any("err", err))
+				}
+			}()
 		}
 	}
 }

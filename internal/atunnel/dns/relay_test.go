@@ -209,7 +209,7 @@ func serveLoopbackWithPolicy(t *testing.T, relay *Relay, policy PolicySource) (*
 		listenPacket: relay.listenPacket,
 		udp:          pc,
 		tcpListener:  lis,
-	}, policy)
+	}, policy, nil)
 	if err != nil {
 		pc.Close()
 		t.Fatal(err)

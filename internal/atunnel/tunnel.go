@@ -99,7 +99,7 @@ func RegisterFlags(fs FlagSet) *Config {
 	fs.StringVar(&c.BrokerIdentity, "atunnel-broker-identity", installdefaults.AteletSPIFFEID(installdefaults.SystemNamespace), "SPIFFE identity the node-local atelet must present on the credential broker connection. Override when atelet runs outside the default namespace.")
 	fs.StringVar(&c.EgressListenAddress, "atunnel-egress-listen-address", "0.0.0.0:15001", "Address for transparently intercepted actor egress TCP")
 	fs.StringVar(&c.EgressTrustBundle, "atunnel-egress-trust-bundle", "/run/servicedns.podcert.ate.dev/trust-bundle.pem", "Service DNS trust bundle for the remote egress gateway")
-	fs.StringVar(&c.DNSEgressPolicy, "dns-egress-policy", "", "DNS egress policy enforcement mode (must be "+egresspolicy.DNSEgressPolicyEnforceInAtunnel+")")
+	fs.StringVar(&c.DNSEgressPolicy, "dns-egress-policy", "", "DNS egress policy enforcement mode ("+egresspolicy.DNSEgressPolicyEnforceInAtunnel+" or "+egresspolicy.DNSEgressPolicyEnforceInPEP+")")
 	// --- Start Kagent ---
 	fs.StringVar(&c.DNSStaticHosts, "dns-static-hosts", "", "Comma-separated names the DNS relay answers itself with a dummy address, for hosts the egress gateway serves and no resolver knows")
 	// --- End Kagent ---
@@ -300,6 +300,15 @@ func (t *Tunnel) ActivateEgress(actor resources.ActorAttribution, actorEgress *A
 		return fmt.Errorf("while activating actor egress: %w", err)
 	}
 	return nil
+}
+
+func (t *Tunnel) ActorDNSResolver(actor resources.ActorAttribution) dns.Resolver {
+	if t.cfg.DNSEgressPolicy != egresspolicy.DNSEgressPolicyEnforceInPEP {
+		return nil
+	}
+	return dns.ResolverFunc(func(ctx context.Context, query []byte) ([]byte, error) {
+		return t.Egress.ResolveDNS(ctx, actor.UID, query)
+	})
 }
 
 // ActivateIngress starts admitting the actor's inbound traffic through dial.

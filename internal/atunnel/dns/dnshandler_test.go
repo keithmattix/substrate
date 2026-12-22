@@ -16,13 +16,51 @@ package dns
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"net"
 	"testing"
 
 	"go.ate.dev/substrate/internal/atunnel/dns/protocol"
 	"golang.org/x/net/dns/dnsmessage"
 )
+
+func TestDNSHandlerResolvesThroughPEP(t *testing.T) {
+	query := dnsQuery(0x1234)
+	var gotQuery []byte
+	resolver := ResolverFunc(func(_ context.Context, raw []byte) ([]byte, error) {
+		gotQuery = bytes.Clone(raw)
+		return dnsAnswer(raw, 0), nil
+	})
+	lim := newLimiter()
+	h := newDNSHandler(newPendingRequests(lim, newFakeUDPConnPool()), lim, nil, nil, resolver)
+	act := h.onUDPRequest(query, &net.UDPAddr{}, nil)
+	if act.kind != actionDoH {
+		t.Fatalf("query action = %v, want %v", act.kind, actionDoH)
+	}
+	answer := h.resolveDoH(context.Background(), act)
+	if got := binary.BigEndian.Uint16(gotQuery[:2]); got != 0 {
+		t.Errorf("PEP query ID = %#x, want 0", got)
+	}
+	if got := binary.BigEndian.Uint16(answer[:2]); got != 0x1234 {
+		t.Errorf("actor response ID = %#x, want 0x1234", got)
+	}
+	if got := answer[3] & 0xf; got != byte(dnsmessage.RCodeSuccess) {
+		t.Errorf("actor response RCODE = %v, want success", got)
+	}
+
+	h.resolver = ResolverFunc(func(context.Context, []byte) ([]byte, error) {
+		return nil, errors.New("unavailable")
+	})
+	failure := h.resolveDoH(context.Background(), act)
+	if got := binary.BigEndian.Uint16(failure[:2]); got != 0x1234 {
+		t.Errorf("failure response ID = %#x, want 0x1234", got)
+	}
+	if got := failure[3] & 0xf; got != byte(dnsmessage.RCodeServerFailure) {
+		t.Errorf("failure response RCODE = %v, want SERVFAIL", got)
+	}
+}
 
 func buildTestMessage(t *testing.T, hdr dnsmessage.Header, questions []dnsmessage.Question) []byte {
 	t.Helper()
@@ -76,7 +114,7 @@ func TestDNSHandlerOnRequestDrop(t *testing.T) {
 		connections: &limiterSlots{max: 1},
 	}
 	pending := newPendingRequests(lim, newFakeUDPConnPool())
-	h := newDNSHandler(pending, lim, nil, nil)
+	h := newDNSHandler(pending, lim, nil, nil, nil)
 	upstreams := []string{"10.96.0.10:53"}
 
 	// 1. Short packet (< 12 bytes).
@@ -110,7 +148,7 @@ func TestDNSHandlerOnRequestSynthesizedReplies(t *testing.T) {
 	allow := func(q dnsmessage.Question) bool {
 		return q.Name.String() != "blocked.example.com." && q.Type != dnsmessage.TypeTXT
 	}
-	h := newDNSHandler(pending, lim, allow, nil)
+	h := newDNSHandler(pending, lim, allow, nil, nil)
 	upstreams := []string{"10.96.0.10:53"}
 
 	qExample := dnsmessage.Question{
@@ -399,7 +437,7 @@ func TestDNSHandlerOnRequestSynthesizedReplies(t *testing.T) {
 func TestDNSHandlerUDPForwardAndResponseValidation(t *testing.T) {
 	lim := newLimiter()
 	pending := newPendingRequests(lim, newFakeUDPConnPool())
-	h := newDNSHandler(pending, lim, nil, nil)
+	h := newDNSHandler(pending, lim, nil, nil, nil)
 
 	upstream1 := &net.UDPAddr{IP: net.ParseIP("10.96.0.10"), Port: 53}
 	upstream2 := &net.UDPAddr{IP: net.ParseIP("10.96.0.11"), Port: 53}
@@ -516,7 +554,7 @@ func TestDNSHandlerUDPForwardAndResponseValidation(t *testing.T) {
 func TestDNSHandlerTCPForwardAndResponseValidation(t *testing.T) {
 	lim := newLimiter()
 	pending := newPendingRequests(lim, newFakeUDPConnPool())
-	h := newDNSHandler(pending, lim, nil, nil)
+	h := newDNSHandler(pending, lim, nil, nil, nil)
 
 	query := dnsQuery(0xbeef)
 	act := h.onTCPRequest(bytes.Clone(query))
@@ -553,7 +591,7 @@ func TestDNSHandlerTCPForwardAndResponseValidation(t *testing.T) {
 func TestDNSHandlerForwardSanitizesAndPreservesEDNS0(t *testing.T) {
 	lim := newLimiter()
 	pending := newPendingRequests(lim, newFakeUDPConnPool())
-	h := newDNSHandler(pending, lim, nil, nil)
+	h := newDNSHandler(pending, lim, nil, nil, nil)
 
 	upstream1 := &net.UDPAddr{IP: net.ParseIP("10.96.0.10"), Port: 53}
 	upstream2 := &net.UDPAddr{IP: net.ParseIP("10.96.0.11"), Port: 53}

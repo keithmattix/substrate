@@ -508,14 +508,16 @@ func lowerASCII(s string) string {
 // enforces an Actor's EgressPolicy on DNS queries in the worker DNS relay.
 const DNSEgressPolicyEnforceInAtunnel = "enforce-in-atunnel"
 
+const DNSEgressPolicyEnforceInPEP = "enforce-in-pep"
+
 // ValidateDNSEgressPolicy checks the --dns-egress-policy flag value.
 func ValidateDNSEgressPolicy(mode string) error {
 	switch mode {
 	case "":
 		return errors.New("--dns-egress-policy is required")
-	case DNSEgressPolicyEnforceInAtunnel:
+	case DNSEgressPolicyEnforceInAtunnel, DNSEgressPolicyEnforceInPEP:
 		return nil
 	default:
-		return fmt.Errorf("unsupported --dns-egress-policy %q (must be %q)", mode, DNSEgressPolicyEnforceInAtunnel)
+		return fmt.Errorf("unsupported --dns-egress-policy %q (must be %q or %q)", mode, DNSEgressPolicyEnforceInAtunnel, DNSEgressPolicyEnforceInPEP)
 	}
 }

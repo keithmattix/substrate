@@ -102,7 +102,7 @@ var (
 	// --- Start Kagent ---
 	workerExtraArgs = pflag.StringArray("worker-extra-arg", nil, "An argument appended verbatim to every worker container's arguments. Repeat it for more than one; values are not split on commas.")
 	// --- End Kagent ---
-	dnsEgressPolicy = pflag.String("dns-egress-policy", "", "DNS egress policy enforcement mode propagated to worker pods (must be "+egresspolicy.DNSEgressPolicyEnforceInAtunnel+").")
+	dnsEgressPolicy = pflag.String("dns-egress-policy", "", "DNS egress policy enforcement mode propagated to worker pods ("+egresspolicy.DNSEgressPolicyEnforceInAtunnel+" or "+egresspolicy.DNSEgressPolicyEnforceInPEP+").")
 
 	workerPprof = pflag.Bool("worker-pprof", false,
 		"Enable net/http/pprof on :6060 and gRPC method goroutine labels on worker pods. Defaults to ATE_WORKER_PPROF. Never enable pprof on a cluster that serves real actors.")

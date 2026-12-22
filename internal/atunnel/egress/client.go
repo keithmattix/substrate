@@ -20,9 +20,11 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -91,6 +93,9 @@ type Client struct {
 	gatewayAddress string
 	tlsConfig      *tls.Config
 	dialContext    dialFunc
+	dnsMu          sync.Mutex
+	dnsTransport   *http.Transport
+	dnsClient      *http.Client
 
 	mu      sync.Mutex
 	closed  bool
@@ -151,6 +156,11 @@ func (c *Client) Close() error {
 	call := c.dialing
 	c.dialing = nil
 	c.mu.Unlock()
+	c.dnsMu.Lock()
+	if c.dnsTransport != nil {
+		c.dnsTransport.CloseIdleConnections()
+	}
+	c.dnsMu.Unlock()
 
 	if call != nil {
 		call.cancel()
@@ -160,6 +170,55 @@ func (c *Client) Close() error {
 		err = errors.Join(err, h2Conn.cc.Close())
 	}
 	return err
+}
+
+func (c *Client) ResolveDNS(ctx context.Context, query []byte) ([]byte, error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, fmt.Errorf("egress: resolving DNS: %w", net.ErrClosed)
+	}
+	c.dnsMu.Lock()
+	if c.dnsClient == nil {
+		c.dnsTransport = &http.Transport{
+			DialContext:       c.dialContext,
+			TLSClientConfig:   c.tlsConfig.Clone(),
+			ForceAttemptHTTP2: true,
+		}
+		c.dnsClient = &http.Client{Transport: c.dnsTransport}
+	}
+	client := c.dnsClient
+	c.dnsMu.Unlock()
+	c.mu.Unlock()
+	u := url.URL{Scheme: "https", Host: c.gatewayAddress, Path: "/dns-query"}
+	q := u.Query()
+	q.Set("dns", base64.RawURLEncoding.EncodeToString(query))
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/dns-message")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("egress: DNS gateway returned %s", resp.Status)
+	}
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/dns-message" {
+		return nil, fmt.Errorf("egress: DNS gateway returned content type %q", resp.Header.Get("Content-Type"))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 65536))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > 65535 {
+		return nil, fmt.Errorf("egress: DNS gateway response is too large")
+	}
+	return body, nil
 }
 
 // Open a CONNECT tunnel to destination. destination becomes the
