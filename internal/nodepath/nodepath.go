@@ -28,9 +28,6 @@ import (
 // same path into the atelet and worker containers.
 const BasePath = "/var/lib/ate"
 
-// AteletBasePath is the owner-only host directory mounted by atelet.
-const AteletBasePath = "/var/lib/atelet"
-
 // ActorsDir is the parent of the per-actor directories atelet prepares.
 var ActorsDir = filepath.Join(BasePath, "actors")
 
