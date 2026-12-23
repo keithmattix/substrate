@@ -25,7 +25,7 @@ import (
 )
 
 // AteletBasePath is the owner-only host directory that only atelet mounts.
-const AteletBasePath = "/var/lib/atelet"
+const AteletBasePath = nodepath.AteletBasePath
 
 var (
 	// ImageCacheDir is the node-local OCI image layer cache (see
