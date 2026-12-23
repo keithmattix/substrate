@@ -351,7 +351,13 @@ func TestClientDialContextHTTP2RetiresConnectionAfterRenewal(t *testing.T) {
 	ca := newTestCA(t)
 	serials := make(chan string, 4)
 	gatewayAddress, _ := serveTestH2ConnectGateway(t, ca, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serials <- r.TLS.PeerCertificates[0].SerialNumber.String()
+		tlsConn, ok := r.Context().Value(testTLSConnKey{}).(*tls.Conn)
+		if !ok {
+			t.Error("request context has no TLS connection")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		serials <- tlsConn.ConnectionState().PeerCertificates[0].SerialNumber.String()
 		w.WriteHeader(http.StatusOK)
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
@@ -850,6 +856,9 @@ func serveTestH2ConnectGateway(t *testing.T, ca *testCA, handler http.Handler) (
 	server := &http.Server{
 		Handler:   handler,
 		Protocols: &protocols,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, testTLSConnKey{}, conn)
+		},
 		TLSConfig: &tls.Config{
 			MinVersion:   tls.VersionTLS12,
 			Certificates: []tls.Certificate{serverCert},
@@ -858,11 +867,10 @@ func serveTestH2ConnectGateway(t *testing.T, ca *testCA, handler http.Handler) (
 			NextProtos:   []string{"h2"},
 		},
 	}
-	tlsListener := tls.NewListener(trackingListener, server.TLSConfig)
 	t.Cleanup(func() { _ = server.Close() })
 
 	go func() {
-		_ = server.Serve(tlsListener)
+		_ = server.ServeTLS(trackingListener, "", "")
 	}()
 
 	closeActive := func() {
@@ -876,6 +884,8 @@ func serveTestH2ConnectGateway(t *testing.T, ca *testCA, handler http.Handler) (
 	}
 	return rawListener.Addr().String(), closeActive
 }
+
+type testTLSConnKey struct{}
 
 type connTrackingListener struct {
 	net.Listener
