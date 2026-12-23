@@ -23,6 +23,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,14 +39,49 @@ import (
 	"go.ate.dev/substrate/internal/preview"
 	"go.ate.dev/substrate/internal/resources"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 )
+
+type actorHeaderStream struct {
+	headers metadata.MD
+}
+
+func (*actorHeaderStream) Method() string { return ateapi.Control_GetActor_FullMethodName }
+func (s *actorHeaderStream) SetHeader(md metadata.MD) error {
+	s.headers = metadata.Join(s.headers, md)
+	return nil
+}
+func (s *actorHeaderStream) SendHeader(md metadata.MD) error { return s.SetHeader(md) }
+func (*actorHeaderStream) SetTrailer(metadata.MD) error      { return nil }
+
+func TestGetActorAdvertisesKBXRecovery(t *testing.T) {
+	ctx := context.Background()
+	actor := validActor(withActorStatus())
+	actor.Metadata.Uid = "3b9f1e77-2c4d-4a80-91be-6d5c8f0a7e21"
+	actorRef := resources.ActorRefFromActor(actor)
+	st := &fakeActorServiceStore{actors: map[resources.ActorRef]*ateapi.Actor{actorRef: actor}}
+	stream := &actorHeaderStream{}
+	ctx = grpc.NewContextWithServerTransportStream(ctx, stream)
+	svc := &RPCService{gates: testGates, impl: st}
+
+	if _, err := svc.GetActor(ctx, &ateapi.GetActorRequest{Actor: actorRef.ToObjectRef()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := stream.headers.Get("x-kbx-cold-restart"); !slices.Equal(got, []string{"checkpoint"}) {
+		t.Errorf("x-kbx-cold-restart = %v, want [checkpoint]", got)
+	}
+	if got := stream.headers.Get("x-kbx-preserve-checkpoint"); !slices.Equal(got, []string{"true"}) {
+		t.Errorf("x-kbx-preserve-checkpoint = %v, want [true]", got)
+	}
+}
 
 func TestValidateActorStatusCrash(t *testing.T) {
 	crashPath := field.NewPath("status", "crash")
