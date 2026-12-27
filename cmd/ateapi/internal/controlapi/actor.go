@@ -226,8 +226,8 @@ func (s *RPCService) GetActor(ctx context.Context, req *ateapi.GetActorRequest) 
 	}
 	if grpc.ServerTransportStreamFromContext(ctx) != nil {
 		if err := grpc.SetHeader(ctx, metadata.Pairs(
-			"x-kbx-cold-restart", "checkpoint",
-			"x-kbx-preserve-checkpoint", "true",
+			"x-adx-cold-restart", "checkpoint",
+			"x-adx-preserve-checkpoint", "true",
 		)); err != nil {
 			return nil, err
 		}

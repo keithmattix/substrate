@@ -485,7 +485,7 @@ func ValidateAddCapabilities(fldPath *field.Path, caps []string) field.ErrorList
 			errs = append(errs, err)
 			continue
 		}
-		if os.Getenv("KBX_WORKER") == "1" && c == "KBX_DOCKER" {
+		if os.Getenv("ADX_WORKER") == "1" && c == "ADX_DOCKER" {
 			continue
 		}
 		if !AllowedAddCapabilities.Has(c) {

@@ -62,7 +62,7 @@ func (s *actorHeaderStream) SetHeader(md metadata.MD) error {
 func (s *actorHeaderStream) SendHeader(md metadata.MD) error { return s.SetHeader(md) }
 func (*actorHeaderStream) SetTrailer(metadata.MD) error      { return nil }
 
-func TestGetActorAdvertisesKBXRecovery(t *testing.T) {
+func TestGetActorAdvertisesADXRecovery(t *testing.T) {
 	ctx := context.Background()
 	actor := validActor(withActorStatus())
 	actor.Metadata.Uid = "3b9f1e77-2c4d-4a80-91be-6d5c8f0a7e21"
@@ -75,11 +75,11 @@ func TestGetActorAdvertisesKBXRecovery(t *testing.T) {
 	if _, err := svc.GetActor(ctx, &ateapi.GetActorRequest{Actor: actorRef.ToObjectRef()}); err != nil {
 		t.Fatal(err)
 	}
-	if got := stream.headers.Get("x-kbx-cold-restart"); !slices.Equal(got, []string{"checkpoint"}) {
-		t.Errorf("x-kbx-cold-restart = %v, want [checkpoint]", got)
+	if got := stream.headers.Get("x-adx-cold-restart"); !slices.Equal(got, []string{"checkpoint"}) {
+		t.Errorf("x-adx-cold-restart = %v, want [checkpoint]", got)
 	}
-	if got := stream.headers.Get("x-kbx-preserve-checkpoint"); !slices.Equal(got, []string{"true"}) {
-		t.Errorf("x-kbx-preserve-checkpoint = %v, want [true]", got)
+	if got := stream.headers.Get("x-adx-preserve-checkpoint"); !slices.Equal(got, []string{"true"}) {
+		t.Errorf("x-adx-preserve-checkpoint = %v, want [true]", got)
 	}
 }
 

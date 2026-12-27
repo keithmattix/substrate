@@ -235,17 +235,17 @@ func TestWorkloadIDs(t *testing.T) {
 	}
 }
 
-func TestKBXDockerCapabilitiesSupportNestedContainers(t *testing.T) {
+func TestADXDockerCapabilitiesSupportNestedContainers(t *testing.T) {
 	base := []string{
 		"CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID", "CAP_SETFCAP",
-		"CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT", "CAP_KBX_DOCKER",
+		"CAP_SETGID", "CAP_SETPCAP", "CAP_SETUID", "CAP_SYS_CHROOT", "CAP_ADX_DOCKER",
 	}
-	got, docker, err := resolveKBXDockerCapabilities([]string{"/kbx-guest", "--docker"}, base, true)
+	got, docker, err := resolveADXDockerCapabilities([]string{"/adx-guest", "--docker"}, base, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !docker {
-		t.Fatal("KBX_DOCKER was not recognized")
+		t.Fatal("ADX_DOCKER was not recognized")
 	}
 	for _, capability := range []string{
 		"CAP_AUDIT_WRITE", "CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_FOWNER", "CAP_FSETID",

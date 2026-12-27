@@ -223,7 +223,7 @@ type actorContainer struct {
 	bundleRootfs string
 	// spec is the container's OCI spec shaped for micro-VM execution.
 	spec      *specs.Spec
-	kbxDocker bool
+	adxDocker bool
 	// imageMounts are the image volumes this container mounts, and where.
 	imageMounts []*ateworkerpb.VolumeMount
 }
@@ -476,8 +476,8 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 	upperJoined := false
 	go func() {
 		err := stageRootfsUpper(ctx, p.actorDirs, p.rootfsUpperSnapshotDir, containerNames(containers))
-		if size, kbx := kbxDisk(containers); kbx && err == nil && p.rootfsUpperSnapshotDir == "" {
-			err = makeKBXDisk(ctx, rootfsUpperDir(p.actorDirs), containers[0].GetName(), size)
+		if size, adx := adxDisk(containers); adx && err == nil && p.rootfsUpperSnapshotDir == "" {
+			err = makeADXDisk(ctx, rootfsUpperDir(p.actorDirs), containers[0].GetName(), size)
 		}
 		upperDone <- err
 	}()
@@ -562,7 +562,7 @@ func (s *AteWorkerService) coldBootActor(ctx context.Context, p actorBootParams)
 		return err
 	}
 
-	if _, kbx := kbxDisk(containers); !kbx && s.upperDisks && p.rootfsUpperSnapshotDir == "" {
+	if _, adx := adxDisk(containers); !adx && s.upperDisks && p.rootfsUpperSnapshotDir == "" {
 		img := paths[assetUpperDisk]
 		if img == "" {
 			return fmt.Errorf("the RootfsUpperDisks preview gate needs the SandboxConfig to define the %q asset", assetUpperDisk)
@@ -712,12 +712,12 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			return nil, fmt.Errorf("while shaping the OCI spec for %q: %w", cn, err)
 		}
 		args := spec.Process.Args
-		_, kbx := kbxDisk(containers)
-		if kbx {
+		_, adx := adxDisk(containers)
+		if adx {
 			spec.Process.Args = args[:len(args)-1]
 		}
 		caps := spec.Process.Capabilities.Bounding
-		resolved, docker, err := resolveKBXDockerCapabilities(args, caps, kbx)
+		resolved, docker, err := resolveADXDockerCapabilities(args, caps, adx)
 		if err != nil {
 			return nil, err
 		}
@@ -747,21 +747,21 @@ func (s *AteWorkerService) buildActorContainers(actorUID string, actorDirs *atew
 			bundle:       bundle,
 			bundleRootfs: bundleRootfs,
 			spec:         spec,
-			kbxDocker:    docker,
+			adxDocker:    docker,
 			imageMounts:  c.GetImageVolumeMounts(),
 		}
 	}
 	return ctrs, nil
 }
 
-func resolveKBXDockerCapabilities(args, caps []string, kbx bool) ([]string, bool, error) {
-	docker := slices.Contains(caps, "CAP_KBX_DOCKER")
-	if docker && (!kbx || !slices.Contains(args, "--docker")) {
-		return nil, false, fmt.Errorf("KBX_DOCKER requires a dedicated kbx workload")
+func resolveADXDockerCapabilities(args, caps []string, adx bool) ([]string, bool, error) {
+	docker := slices.Contains(caps, "CAP_ADX_DOCKER")
+	if docker && (!adx || !slices.Contains(args, "--docker")) {
+		return nil, false, fmt.Errorf("ADX_DOCKER requires a dedicated ADX workload")
 	}
 	resolved := make([]string, 0, len(caps))
 	for _, capability := range caps {
-		if capability != "CAP_KBX_DOCKER" {
+		if capability != "CAP_ADX_DOCKER" {
 			resolved = append(resolved, capability)
 		}
 	}
@@ -996,7 +996,7 @@ func (s *AteWorkerService) startActorContainers(ctx context.Context, ac *agentCo
 // Its spec binds every declared volume at its mount path.
 func (s *AteWorkerService) startRootfsContainer(ctx context.Context, ac *agentConn, attribution resources.ActorAttribution, vsockPath string, c actorContainer, disk *kata.UpperDisk) error {
 	cCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	if c.kbxDocker && disk != nil {
+	if c.adxDocker && disk != nil {
 		c.spec.Mounts = append(c.spec.Mounts, specs.Mount{Destination: "/var/lib/docker", Type: "bind", Source: filepath.Join(disk.MountPoint, "docker"), Options: []string{"bind", "rw"}})
 	}
 	err := ac.StartRootfsContainer(cCtx, c.id, c.spec, disk)
